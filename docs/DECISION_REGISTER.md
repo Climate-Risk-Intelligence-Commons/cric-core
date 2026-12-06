@@ -11,7 +11,7 @@ applicable, otherwise `Proposed` / `Accepted` / `Superseded`.
 | [0002](../decisions/0002-defer-github-organisation.md) | Defer creating the `climate-risk-intelligence-commons` GitHub organisation | **Superseded** by 0003 | Ashley | 2026-08-29 | No |
 | [0003](../decisions/0003-create-github-organisation.md) | Create the `Climate-Risk-Intelligence-Commons` GitHub organisation and transfer `cric-core` into it | Accepted, transfer confirmed complete | Ashley | 2026-08-29 | No |
 | [0004](../decisions/0004-freeze-point-1-identifier-format.md) | Freeze Point 1 — object identifier format, `CRIC:<namespace>:<type>:<ulid>` | **Accepted — locked** | Ashley | 2026-08-29 | **Yes — Freeze Point 1 of 8** |
-| [0005](../decisions/0005-fanout-default-with-stated-reason.md) | Parallelisation is the default; declining it needs a stated reason | Accepted | Ashley | 2026-08-29 | No |
+| [0005](../decisions/0005-fanout-default-with-stated-reason.md) | Parallelisation is the default; declining it needs a stated reason | **Superseded** by 0017 | Ashley | 2026-08-29 | No |
 | [0006](../decisions/0006-dataasset-canonical-type.md) | `DataAsset` is the canonical ontology type; `Asset` is prose only | Accepted — propagation, not amendment | Engineering Coordinator | 2026-08-29 | No (mandatory input to Freeze Point 2) |
 | [0007](../decisions/0007-freeze-points-6-7-knowledge-state-review-decision.md) | Freeze Points 6 + 7 — knowledge-state vocabulary and review decision schema, ratified as one unit | **Accepted — locked** | Ashley | 2026-09-03 | **Yes — Freeze Points 6 and 7 of 8** |
 | [0008](../decisions/0008-ci-generated-build-status.md) | Build status is CI-generated, never hand-typed; no CI job without a subject | Accepted | Engineering Coordinator | 2026-09-03 | No |
@@ -23,6 +23,12 @@ applicable, otherwise `Proposed` / `Accepted` / `Superseded`.
 | [0014](../decisions/0014-fp4-provenancerecord-field-requiredness.md) | FP4 interface — `ProvenanceRecord` field requiredness, three tiers (D29) | Accepted | Engineering Coordinator | 2026-09-05 | No (closes a carve-out beneath Freeze Point 4) |
 | [0015](../decisions/0015-spatial-closure-geometry-encoding-and-crs.md) | Spatial closure — geometry encoding by data shape, canonical CRS EPSG:4326 with per-asset override (D14, WP-37) | Ruled by the Engineering Coordinator under Ashley's blanket approval — not signed by him | Engineering Coordinator | 2026-09-05 | No — reversible on one word from Ashley |
 | [0016](../decisions/0016-fp3-temporal-field-exclusions.md) | FP3 interface — `valid_time.open_ended` and `observation_time.precision` excluded, `event_time.uncertainty` concept cleared / shape open (D34) | Accepted | Engineering Coordinator | 2026-09-05 | No (closes an interface gap beneath Freeze Point 3) |
+| [0017](../decisions/0017-review-model-and-optional-fanout.md) | Two-hat review model; fan-out is optional | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
+| [0018](../decisions/0018-prd-amendment-by-adr.md) | The PRD may be amended, by ADR | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
+
+> Decision evidence before 2026-12 cites events on a private, key-gated relay
+> and is not publicly readable. From ADR-0017 on, evidence is PRs, commits,
+> ADRs and PRD lines.
 
 **Consolidation note, 2026-09-03:** Ashley asked for "proper decisions" on licence,
 README, contributing, code of conduct, security, governance, CI, branch protection and

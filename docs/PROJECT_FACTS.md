@@ -295,7 +295,7 @@ here). The risk this closes was live, not hypothetical: `main`'s last CI before 
 pin resolved `ruff-0.16.5`; a fresh unpinned venv nine hours later resolved
 `ruff-0.16.6` — a second PyPI release inside the same window the fix was being built
 in. Local dev environment: `.venv/` (gitignored), `python3 -m venv .venv && .venv/bin/pip
-install -e ".[dev]"` documented in `CLAUDE.md` §7. A pre-existing `uv`-created `.venv/`
+install -e ".[dev]"` documented in `AGENTS.md` §13. A pre-existing `uv`-created `.venv/`
 with no `pip`/`ruff`/`mypy` installed was found and is not the one to use if it
 resurfaces — self-ignores via its own `.venv/.gitignore`, invisible to `git status`.
 
@@ -303,7 +303,7 @@ Host-only note, not a project requirement: this machine's harness leaks
 `PYTHONHOME`/`PYTHONPATH` into child processes, which breaks bare
 `python3`/`pip`/`pytest`/`build` invocations locally (`ModuleNotFoundError: No module
 named 'encodings'`) — `env -u PYTHONHOME -u PYTHONPATH` is required locally and is
-documented in `CLAUDE.md` §7, not duplicated here. CI runs clean without the unset,
+documented in `AGENTS.md` §13, not duplicated here. CI runs clean without the unset,
 confirmed by PR #14's own green run — the falsification test the Engineering
 Coordinator proposed for that exact assumption.
 

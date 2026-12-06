@@ -1,5 +1,7 @@
 # CRIC — Phase 1 Completion Plan
 
+**Superseded 2026-12-06 by docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md.**
+
 Maintained by the Memory & Knowledge Manager (drafted by WP-34). Citations below were
 verified directly against files at this worktree's HEAD, `fa22597c24ccf96a2b5c644669239e1c651050d5`
 (identical to `52ea553` for every file cited here except `README.md`, which this

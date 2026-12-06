@@ -24,10 +24,10 @@ to one that silently guesses.
 
 This script must be invoked with the current working directory set to the
 repository root (the same convention CI's `test` job and every other command
-in this repository use -- see `CLAUDE.md` SS7). It intentionally does not
+in this repository use -- see `AGENTS.md` SS13). It intentionally does not
 add any `env -u PYTHONHOME -u PYTHONPATH` prefixing itself: that is a
 dev-host-only artefact the *caller* is responsible for on this machine, and
-must never leak into `ci.yml` or this script (see ADR-0008 / CLAUDE.md SS7).
+must never leak into `ci.yml` or this script (see ADR-0008 / AGENTS.md SS13).
 """
 
 from __future__ import annotations

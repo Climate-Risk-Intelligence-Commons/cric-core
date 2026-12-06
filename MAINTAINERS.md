@@ -20,21 +20,16 @@ Two roles hold human approval authority, defined in
 | **Core Maintainer** | Stable changes to CRIC Core contracts: architecture changes, Architecture Freeze Point ratification and any post-lock migration, breaking schema changes, semantic redefinition of a stable type, safety-relevant concepts, deprecation of a widely used type. | Ashley Derrick <ashley@eyekyam.com> |
 | **Project Steward** | Production deployment, credentials, destructive or irreversible actions, security-sensitive changes, licensing, significant cost, and any change of scope or business intent. | Eyekyam Risk Resolutions — the founding organisation. Contacts: ashley@eyekyam.com (CTO), vidya@eyekyam.com (CEO). |
 
-## Build-time engineering roles
+Ashley Derrick holds the Core Maintainer role and acts for the Project Steward; in
+practice one person approves every change. There is no second human reviewer.
 
-The five build-time engineering roles in [`AGENTS.md`](AGENTS.md) §9 are
-**agent-held and harness-agnostic**:
+## Working hats
 
-- Requirements Analyst
-- Implementation Engineer
-- Independent Verifier
-- Memory & Knowledge Manager
-- Engineering Coordinator
-
-Each is defined by its **mandate** and nothing else — not by a harness, model, vendor or
-persistent identity. They have **no named holder by design**: whichever agent or person
-picks one up inherits the mandate and its stated limits for the duration of a work
-package. Listing holders here would be a category error, so none are listed.
+[`AGENTS.md`](AGENTS.md) §9 defines two hats, **Implementer** and **Reviewer**. They are
+defined by mandate, not by harness, model or persistent identity, and have no named
+holder by design: whichever agent or person picks one up inherits its mandate for the
+duration of a work package. For Freeze Point and security PRs the Reviewer is a
+different engine than the Implementer, plus the approver; otherwise it is the approver.
 
 **No agent holds either human approval role.** Agents prepare branches and pull requests;
 the approvals in the table above stay with the humans named there.
