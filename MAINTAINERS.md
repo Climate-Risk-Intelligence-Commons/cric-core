@@ -20,8 +20,8 @@ Two roles hold human approval authority, defined in
 | **Core Maintainer** | Stable changes to CRIC Core contracts: architecture changes, Architecture Freeze Point ratification and any post-lock migration, breaking schema changes, semantic redefinition of a stable type, safety-relevant concepts, deprecation of a widely used type. | Ashley Derrick <ashley@eyekyam.com> |
 | **Project Steward** | Production deployment, credentials, destructive or irreversible actions, security-sensitive changes, licensing, significant cost, and any change of scope or business intent. | Eyekyam Risk Resolutions — the founding organisation. Contacts: ashley@eyekyam.com (CTO), vidya@eyekyam.com (CEO). |
 
-Both approval roles are currently held by one person, Ashley Derrick. There is no
-second human reviewer.
+Ashley Derrick holds the Core Maintainer role and acts for the Project Steward; in
+practice one person approves every change. There is no second human reviewer.
 
 ## Working hats
 

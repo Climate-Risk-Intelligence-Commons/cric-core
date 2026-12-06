@@ -9,8 +9,8 @@
 ## Context
 
 `AGENTS.md` defined five build-time roles and made fan-out the default, with a stated
-reason required to go sequential (ADR-0005). The independent review of 2026-12-06
-(see `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`) found that the
+reason required to go sequential (ADR-0005). The independent review of 2026-12-06,
+summarised in `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, found that the
 separation those roles promised did not exist in practice. `gh pr list --state all` on
 `Climate-Risk-Intelligence-Commons/cric-core` shows 58 PRs (#1-#58), every one authored
 and merged by `ashley-eyekyam`: the repository has one contributor. Five roles, a
@@ -40,13 +40,15 @@ independent parties behind them.
 ## Consequences
 
 - Review of Freeze Point and security PRs needs a second engine, recorded in the PR.
-- Routine PRs need only the approver; process overhead falls.
+- Routine PRs need only the approver; process overhead falls. For routine
+  (non-Freeze-Point, non-security) PRs the review is the owner's own sign-off, not
+  independent review.
 - Records say what happened by citing PRs, commits, ADRs and PRD `file:line` (§21).
 - Reversing this restores five roles and requires a new ADR.
 
 ## Evidence
 
-- `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md` (the independent
-  review and its findings).
+- the independent review, summarised in `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`
+  (findings).
 - `gh pr list --state all`, 2026-12-06: 58 PRs, all authored and merged by
   `ashley-eyekyam`.

@@ -1,5 +1,7 @@
 # New Role Gap Analysis
 
+**Superseded 2026-12-06 by ADR-0017 (roles); kept as historical record.**
+
 ## Restraint principle
 
 Stated up front because it governs every conclusion below: **a role only earns

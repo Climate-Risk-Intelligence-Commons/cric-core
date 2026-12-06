@@ -19,8 +19,7 @@ organisation: `github.com/Climate-Risk-Intelligence-Commons/cric-core`. The prio
 location, `github.com/ashley-eyekyam/cric-core`, redirects.
 
 It currently holds the **authoritative PRD family** (`docs/CRIC-PRD-v0.1/`, 39
-documents) and the **build-time team charter** (`docs/CRIC-Implementation-Team/`).
-Python package code lands here from Phase 1 onward.
+documents) and the **phase mapping and historical team-design notes** (`docs/CRIC-Implementation-Team/`).
 
 Every other CRIC repository depends on this one. `cric-core` may not depend on any
 domain-specific repository.
@@ -31,7 +30,7 @@ domain-specific repository.
 product agents** (Evidence Extraction, Ontology Watch, Provenance Auditor, …) that run
 *inside the deployed CRIC platform* doing science and knowledge work at runtime.
 
-**This document is not about those.** It is about the **build-time engineering**
+**This document is not about those.** It is about the **build-time engineering roles**
 that write the twelve repositories those product agents will eventually run in.
 
 Phase 8 (`cric-agents`) is the only place the two touch: finishing it means the 23
@@ -67,8 +66,8 @@ Two roles hold human approval authority. Both are defined in
   licensing, significant cost, and any change of scope or business intent.
 
 **No agent holds either role.** Current holders are listed in `MAINTAINERS.md`, which
-is the only place a person is named as an authority. The Core Maintainer and the Project
-Steward are currently the same person (see `MAINTAINERS.md`).
+is the only place a person is named as an authority. *The approver* means the human
+holding the role §16 routes the change to; `MAINTAINERS.md` lists who holds each role.
 
 Agents prepare branches and pull requests. **Agents do not autonomously merge stable
 core changes** (`community/Contribution-and-Review-Process.md` §Merge Rules).
@@ -131,7 +130,7 @@ which object classes the closure applies to.
 Ratification:
 
 1. The implementer writes the candidate with citations, its blast radius (which
-   downstream phases it gates, per `Domain-Phase-Mapping.md`), the negative tests, and
+   downstream phases it gates, per `docs/CRIC-Implementation-Team/Domain-Phase-Mapping.md`), the negative tests, and
    the object classes each closure applies to.
 2. A **different engine** attacks it in adversarial mode (§19). It checks both whether
    the artefact is accurate (citations, transcription) and whether its shape is
@@ -192,7 +191,7 @@ Defined by mandate, not by harness, model or identity.
 
 ## 10. Retired
 
-Retired by ADR-0017 (2026-12-06). The Build & Release brief is carried by the implementer (§9).
+Retired by ADR-0017 (2026-12-06).
 
 ## 11. Retired
 
@@ -241,6 +240,7 @@ Retired by ADR-0017 (2026-12-06).
 
 - **Work in a git worktree, outside the repository checkout**, one per work package (and
   per fan-out child, §18); a sibling `.worktrees/cric-core/<branch>` directory works.
+
 ## 14. Test discipline
 
 Test-driven development is the **default**; `tests_required` is a mandatory
@@ -266,6 +266,7 @@ actually reached the thing it claims to check.
 - Use a git worktree (§13) — a shared checkout will collide.
 - **Agents prepare branches and pull requests; agents do not autonomously merge stable
   core changes** (`community/Contribution-and-Review-Process.md` §Merge Rules).
+- Only the approver merges.
 - Merge requires review per §9, against the work package's `acceptance_criteria`, by
   someone or something other than the implementer.
 - Verify a merge by running the **merged tree's** tests. "No conflicts" and "the merged
@@ -337,7 +338,8 @@ of second opinion that carries information. The OpenAI Codex CLI offers review,
 challenge and consult modes; any comparable independent engine satisfies this section.
 
 A second engine is **required** on Freeze Point and security PRs, in addition to the
-approver. It is a reviewer, never a primary implementer.
+approver. It is a reviewer, never a primary implementer. Its output is recorded in the
+PR, so the review is auditable.
 
 ## 20. Document conventions
 
@@ -350,17 +352,15 @@ approver. It is a reviewer, never a primary implementer.
 | Lessons | `docs/LESSONS.md` | Implementer |
 | Role→holder roster | `MAINTAINERS.md` | Core Maintainer |
 | Authoritative PRD | `docs/CRIC-PRD-v0.1/` | Amended only by ADR (ADR-0018) |
-| Build-time team charter | `docs/CRIC-Implementation-Team/` | Approver |
+| Phase mapping and historical team-design notes | `docs/CRIC-Implementation-Team/` | Approver |
 | Plan state | `.planning/` | Written by planning tooling only — never hand-written |
 
 **`decisions/`, not `docs/adr/`** — settled in ADR-0001. ADR discovery tooling matches
 the numbered-filename convention (`NNNN-*.md`) wherever it lives, so the folder name is
 not load-bearing; `docs/` stays for narrative material. Do not re-open this.
 
-The PRD may be amended, by ADR, per ADR-0018.
-
 ## 21. Evidence and docstrings
 
-- New records cite PRs, commits, ADRs and PRD `file:line` only.
+- New records cite PRs, commits, ADRs, files in this repository and PRD `file:line` — never anything outsiders cannot read.
 - Module docstrings say what the module does and link ADRs.
 - Existing docstrings are trimmed when a PR next touches that module.

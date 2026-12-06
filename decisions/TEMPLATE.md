@@ -7,7 +7,7 @@
 
 ## Context
 
-What forced the decision. Cite PRs, commits, ADRs and PRD `file:line` only.
+What forced the decision. Cite PRs, commits, ADRs, files in this repository and PRD `file:line` — never anything outsiders cannot read.
 
 ## Decision
 

@@ -38,6 +38,6 @@ anything touching a Freeze Point (§7) additionally follow the Freeze Point revi
 
 ## Evidence
 
-- `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md` (the independent
-  review of 2026-12-06 and the ruling).
+- the independent review of 2026-12-06, summarised in `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`
+  (and the ruling).
 - `AGENTS.md` §3 (authority precedence) and §20.
