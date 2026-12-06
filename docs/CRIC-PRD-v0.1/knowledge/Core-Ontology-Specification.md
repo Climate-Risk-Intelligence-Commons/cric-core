@@ -103,7 +103,7 @@ CRICObject
 
 # `CRICObject`
 
-Every canonical CRIC object inherits:
+Every `CRICObject` inherits:
 
 - `id`;
 - `type`;

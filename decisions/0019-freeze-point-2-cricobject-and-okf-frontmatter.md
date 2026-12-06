@@ -1,7 +1,7 @@
 # ADR-0019: Freeze Point 2 — CRICObject base and OKF frontmatter
 
-- **Status:** Proposed — Architecture Freeze Point 2 candidate
-- **Approver:** Ashley Derrick (Core Maintainer) — pending signature
+- **Status:** Accepted — **Architecture Freeze Point 2** of 8 (ratified 2026-12-07 by Ashley Derrick, Core Maintainer). Reversal or change requires a migration ADR with Core Maintainer sign-off.
+- **Approver:** Ashley Derrick (Core Maintainer), signed 2026-12-07
 - **Date:** 2026-12-06
 - **Freeze Point?** Yes — Freeze Point 2 of 8 (base OKF frontmatter). Closes D10 and D25.
 
@@ -18,8 +18,8 @@ The Core Maintainer decided the approach on 2026-12-06
 (`docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, "PR 2: D10 ruling"):
 a layered ruling; `ProvenanceRecord` stays standalone; non-Source objects carry lineage;
 inner blocks are ruled by precedence (`AGENTS.md` §3). After adversarial review the
-approver decided AD1–AD7 and the controller issued rulings P and R–AC (U replaces S),
-labelled where they apply. This ADR records them; it does not re-decide them.
+approver decided AD1–AD7 and the controller issued rulings P and R–AE (U replaces S),
+labelled where they apply. The approver signed on 2026-12-07, confirming ruling Z as AD8. This ADR records them; it does not re-decide them.
 
 ## Decision
 
@@ -42,7 +42,7 @@ top-level frontmatter keys. A subtype may not redefine a base key. Unknown keys 
 rejected.
 
 **2. `ProvenanceRecord` is a canonical core type but not a `CRICObject` (AD1).** It does
-not inherit the base fields (amendments A1, A8).
+not inherit the base fields (registry §3, `:47` and the note at `:84`; amendments A1, A8).
 
 **3. Lineage rule (AD2).** The `provenance` block is Freeze Point 4's embedded form of
 lineage. `E` is `Evidence-Provenance-and-Trust.md`; `prov` is
@@ -50,7 +50,7 @@ lineage. `E` is `Evidence-Provenance-and-Trust.md`; `prov` is
 
 | Rule | Content | Basis |
 |---|---|---|
-| Minimum | Every `CRICObject` except `type: Source` names a parent: `parent_nodes` or `record_ids` (whose record has `parents`) is non-empty. `source_nodes` alone never suffices. A Source is the only lineage root (FP4 exempts only a Source's record from `parents`). | AD2, tightened by **controller rulings Y, Z** as a consequence of P and V; **flagged for the approver at sign-off** |
+| Minimum | Every `CRICObject` except `type: Source` names a parent: `parent_nodes` or `record_ids` (whose record has `parents`) is non-empty. `source_nodes` alone never suffices. A Source is the only lineage root (FP4 exempts only a Source's record from `parents`). | AD2, amended by **AD8** (approver decision, 2026-12-07: controller ruling Z confirmed), with ruling Y; a consequence of P and V |
 | Promotion | A standalone `ProvenanceRecord` is required when ADR-0011 Decision 1's conditions are met. | `Core-Ontology-Specification.md:54-58` |
 | Record pointers | Every `record_ids` entry names an existing record whose `object_id` is this `id`. | E `:36`, `:62` |
 | Plain derivation only | The embedded fields record only plain "derived from these nodes" lineage. Any transformation, software or software version, agent run or review requires a standalone `ProvenanceRecord`. | **AD7** (approver decision) |
@@ -62,8 +62,8 @@ lineage. `E` is `Evidence-Provenance-and-Trust.md`; `prov` is
 they run; one object cannot see its chain. **Lineage edges** run from each object to its
 `parent_nodes` and to the `parents` of every record it names in `record_ids`;
 `source_nodes` are not lineage edges. `lineage_cycle` is any cycle over these edges.
-`lineage_unrooted` is any path along them that ends at a non-Source node: every branch,
-not just one, must root at a Source.
+`lineage_unrooted` is any path along them that ends at a non-Source node (a path stops at
+the first Source): every branch, not just one, must root at a Source.
 
 | Check | Where it runs | Failure |
 |---|---|---|
@@ -129,7 +129,7 @@ the record has no relationship field: a Freeze Point 4 item, open as D36.
 The `DataAsset` example is illustrative: `uri` and `hash` stand in until its subtype
 contract defines them (AB).
 
-### Approver decisions recorded, 2026-12-06
+### Approver decisions recorded, 2026-12-06 and 2026-12-07
 
 | # | Decision |
 |---|---|
@@ -140,8 +140,9 @@ contract defines them (AB).
 | AD5 | **ADR-0015 is signed as is.** |
 | AD6 | `epistemic.confidence` is an optional `{value, scale, method}`; `scale` is free text. |
 | AD7 | Embedded lineage is plain derivation only; anything more needs a record. |
+| AD8 | (2026-12-07) Controller ruling Z confirmed; it amends AD2: a non-Source object needs `parent_nodes` or `record_ids` non-empty; `source_nodes` alone is insufficient. |
 
-Controller rulings P and R–Z are recorded in Decision 3. Ruling S (a Source object's
+Controller rulings P and R–AA are recorded in Decision 3; AB–AE where they apply. Ruling S (a Source object's
 `uris`) is replaced by U: the PRD gives `Source` no URI attribute.
 
 ## PRD amendments (ADR-0018)
@@ -274,7 +275,7 @@ provenance:
     └── UncertaintyAssessment
 ```
 
-New `:64-100`, complete:
+New `:65-97` (inside the fence), complete; the note follows at `:100`:
 
 ```text
 CRICObject
@@ -339,7 +340,9 @@ Every canonical CRIC object inherits:
 - `tags`.
 ```
 
-New `:104-127`, complete: `:104-120` are the old lines above, verbatim; then `:122-127`:
+New `:104-127`, complete: `:104-120` are the old lines above, verbatim except `:106`
+(controller ruling AD), old `Every canonical CRIC object inherits:` → new
+``Every `CRICObject` inherits:``; then `:122-127`:
 
 > It may also carry two optional blocks:
 >

@@ -25,7 +25,7 @@ applicable, otherwise `Proposed` / `Accepted` / `Superseded`.
 | [0016](../decisions/0016-fp3-temporal-field-exclusions.md) | FP3 interface — `valid_time.open_ended` and `observation_time.precision` excluded, `event_time.uncertainty` concept cleared / shape open (D34) | Accepted | Engineering Coordinator | 2026-09-05 | No (closes an interface gap beneath Freeze Point 3) |
 | [0017](../decisions/0017-review-model-and-optional-fanout.md) | Two-hat review model; fan-out is optional | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
 | [0018](../decisions/0018-prd-amendment-by-adr.md) | The PRD may be amended, by ADR | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
-| [0019](../decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md) | Freeze Point 2 — `CRICObject` base and OKF frontmatter; PRD amended (D10, D25) | Proposed — Architecture Freeze Point 2 candidate | Ashley Derrick (Core Maintainer) — pending signature | 2026-12-06 | **Yes — Freeze Point 2 of 8** (candidate) |
+| [0019](../decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md) | Freeze Point 2 — `CRICObject` base and OKF frontmatter; PRD amended (D10, D25) | **Accepted — locked** | Ashley Derrick (Core Maintainer), signed 2026-12-07 | 2026-12-07 | **Yes — Freeze Point 2 of 8** |
 
 > Decision evidence before 2026-12 cites events on a private, key-gated relay
 > and is not publicly readable. From ADR-0017 on, evidence is PRs, commits,
@@ -41,7 +41,7 @@ root `CONTRIBUTING.md`/`GOVERNANCE.md` pointers) — those are not re-recorded a
 ADRs. **ADR-0008 is the one genuinely new ruling from that pass**; see its own Context
 for why the rest don't get their own entries here.
 
-**Freeze Points 1, 3, 4, 5, 6 and 7 are ratified — six of 8 locked, `{1,3,4,5,6,7}`.**
+**Freeze Points 1–7 are ratified — seven of 8 locked, `{1,2,3,4,5,6,7}`** (FP2 by ADR-0019, 2026-12-07).
 Two of the six (1 and 6+7) are now implemented as tested code, not just locked
 grammar; ADR-0010/0011/0012 (Freeze Points 5, 4, 3) are ratified but have no shipped
 code yet. WP-6 (build-order item 1, identifier types), against ADR-0004, merged (PR
@@ -49,7 +49,7 @@ code yet. WP-6 (build-order item 1, identifier types), against ADR-0004, merged 
 item 2, knowledge-state models), against ADR-0007, merged (PR #29, `main` at
 `f5d8a06`, 139 tests): `src/cric_core/knowledge_state/`. Freeze Point 4 (provenance
 model) briefly looked coupled into ADR-0007's unit and was found not to be — it
-ratified separately as ADR-0011. **Only Freeze Points 2 and 8 remain unratified.**
+ratified separately as ADR-0011. **Only Freeze Point 8 remains unratified.**
 Each remaining ADR, when written, links its **Freeze Point?** column entry to the
 specific freeze point (of the 8 listed in `docs/PROJECT_FACTS.md`), names Ashley as
 approver (not the Engineering Coordinator or the Requirements Analyst), and its consequences section
