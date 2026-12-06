@@ -76,8 +76,8 @@ a named checkpoint at Phase 1's exit (and again, rarely, whenever a migration to
 already-locked Freeze Point is proposed) where the Requirements Analyst and the Independent Verifier are explicitly
 dispatched together against the freeze-point candidate before the Core Maintainer signs off. That
 checkpoint should be written into the Phase 1 exit-criterion review (see
-`00-Overview-and-Superpowers-Codex-Pathway.md` §2's row on `requesting-code-review` /
-`receiving-code-review`), not staffed by a new identity.
+the former Superpowers/Codex pathway document's §2 row on `requesting-code-review` /
+`receiving-code-review`; that document was retired by ADR-0017 and is readable in git history), not staffed by a new identity.
 
 ---
 

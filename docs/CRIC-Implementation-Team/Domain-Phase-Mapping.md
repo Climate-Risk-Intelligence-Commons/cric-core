@@ -7,8 +7,7 @@ This document answers one question: **for each of the 14 implementation phases i
 sections are authoritative, which Architecture Freeze Points gate it, and what does a
 build-time agent working that phase need to have read before touching code?**
 
-It is written for whoever is assembling the CRIC build-time agent team (Claude Code /
-Codex agents using the superpowers skill framework), not for the CRIC product itself.
+It is written for whoever is assembling the CRIC build-time agent team (human contributors and any coding agent, under the roles in `AGENTS.md`), not for the CRIC product itself.
 
 **This is not a duplicate of `ai/Agent-Team-Specifications.md`.** That document specs
 CRIC's *product* agents — the 23 Pydantic AI agents (Evidence Extraction, Ontology
@@ -82,7 +81,7 @@ parallel is only safe once the freeze points that phase depends on are locked.
 | 7 | Review decision schema | Phase 1 | `ai/Responsible-Autonomy-and-HITL.md` + registry §10 (Canonical Review States — the doc's Review as Repository State folder list and its ReviewDecision.decision values are both verbatim matches of §10) | 7, 8, 13 |
 | 8 | Agent manifest schema | Phase 1 | `ai/Agent-Commons-Architecture.md` §Agent Manifest + registry §13 (Agent Composition Contract — the doc's Architectural Principle ten-part list is a verbatim match of §13's list) | 8 |
 
-**Provenance of the "Primary spec" column above:** every registry section cited was read in full, not matched by heading title alone (`CRIC-Implementation-Team/00-Overview-and-Superpowers-Codex-Pathway.md`'s own precedence framing and the Engineering Coordinator's audit of this table, 2026-08-29, both required this). Where a row's citation is unchanged from an earlier version of this table, that means it was checked and confirmed sufficient, not that it was skipped — rows 5 and 6 both carry an explicit note saying what was checked and why nothing else governs. `CRIC-Schema-and-Vocabulary-Registry.md` is authority rank 2, above every specialised document cited alongside it in this table; where a registry section and a specialised document's own wording differ in modal strength (e.g. row 4's MUST vs "should"), the registry's wording is authoritative.
+**Provenance of the "Primary spec" column above:** every registry section cited was read in full, not matched by heading title alone (the retired harness pathway document's own precedence framing -- see `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md` -- and the Engineering Coordinator's audit of this table, 2026-08-29, both required this). Where a row's citation is unchanged from an earlier version of this table, that means it was checked and confirmed sufficient, not that it was skipped — rows 5 and 6 both carry an explicit note saying what was checked and why nothing else governs. `CRIC-Schema-and-Vocabulary-Registry.md` is authority rank 2, above every specialised document cited alongside it in this table; where a registry section and a specialised document's own wording differ in modal strength (e.g. row 4's MUST vs "should"), the registry's wording is authoritative.
 
 **Two things this pass surfaced that are findings, not table fixes, and are out of this table's scope to correct:**
 - `knowledge/OKF-Knowledge-Graph-Specification.md`'s own Node Categories list (row 2) still uses `Asset`, not `DataAsset` — the same drift ADR-0004 already named in `Core-Ontology-Specification.md`, now confirmed in a second file. Registry §3's Asset Resolution governs both.

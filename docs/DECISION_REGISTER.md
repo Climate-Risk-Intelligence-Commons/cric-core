@@ -26,6 +26,10 @@ applicable, otherwise `Proposed` / `Accepted` / `Superseded`.
 | [0017](../decisions/0017-review-model-and-optional-fanout.md) | Two-hat review model; fan-out is optional | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
 | [0018](../decisions/0018-prd-amendment-by-adr.md) | The PRD may be amended, by ADR | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
 
+> Decision evidence before 2026-12 cites events on a private, key-gated relay
+> and is not publicly readable. From ADR-0017 on, evidence is PRs, commits,
+> ADRs and PRD lines.
+
 **Consolidation note, 2026-09-03:** Ashley asked for "proper decisions" on licence,
 README, contributing, code of conduct, security, governance, CI, branch protection and
 decision records in one message (event `5e4d410b5988dbf69139e7b162262ef6bd4e38a4ce3a01a9c8d43949fd104b6b`).
