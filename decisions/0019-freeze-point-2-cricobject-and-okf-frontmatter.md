@@ -59,11 +59,23 @@ lineage.
   conditions are met (`Core-Ontology-Specification.md:54-58`).
 - Every id in `record_ids` must name an existing `ProvenanceRecord` whose `object_id`
   equals this object's `id` (`Evidence-Provenance-and-Trust.md:36`, `:62`).
+- **AD7.** The embedded fields record only plain "derived from these nodes" lineage. As
+  soon as there is any transformation, software or software version, agent run or
+  review to record, the object must have a standalone `ProvenanceRecord`, which already
+  carries those fields.
+- **Parentage (controller ruling P).** This minimum is necessary, not sufficient. A
+  derived object must name its actual parents, in `parent_nodes` or as the `parents` of
+  its `ProvenanceRecord`. Basis: "Derived objects must list their parent objects."
+  (`Evidence-Provenance-and-Trust.md:137`), and Constitutional Rule 2, "Every
+  significant derived value must be traceable to source evidence."
+  (`CRIC-PRD-MASTER.md:16`).
 
-**Freeze Point 4 is untouched.** Provenance that is not promoted stays embedded.
-Promotion is still decided by ADR-0011 Decision 1. The record's shape, "significant"
-(a non-empty `parents` list) and the source-hash rule are unchanged. This rule only
-says where the embedded form lives and how it points at promoted records.
+**Freeze Point 4's content is untouched.** The record's shape, ADR-0011 Decision 1's
+promotion conditions, "significant" (a non-empty `parents` list) and the source-hash rule
+are all unchanged. Provenance that does not meet those conditions and has nothing beyond
+plain derivation stays embedded. AD7 is an FP2 rule about what the embedded form can
+hold: it has no fields for transformation, software, agent or review, so anything that
+needs them goes in a record.
 
 **The Source exemption is FP2's own.** FP4 exempts a Source's *record* from needing
 `parents`. FP2 exempts a Source *object* from needing any lineage at all, because
@@ -103,12 +115,15 @@ Maintainer sign-off.
 |---|---|---|
 | Base field set, serialisation | **An `unknown` lake classification.** `Cryosphere-Ontology.md:191` lists `unknown`. `:193`: "Classification must permit multiple claims if sources disagree." | A `GlacialLake` subtype key holds `unknown` as a classification value. It is not `epistemic.status`, so open D13 does not affect it. Disagreement becomes two `Claim`s about the same lake, e.g. `moraine_dammed` and `ice_dammed`, each with its own lineage. Both are valid (OKF `:425`). Nothing coerces `unknown` to a negative (registry `:158`). |
 | Base field set, `epistemic` | **An Observation with measurement uncertainty.** OKF `:298-300` (the lake-area example) and `Cryosphere-Ontology.md:158`. | Subtype keys `method` and `uncertainty` (`Core-Ontology-Specification.md:175-185`). `epistemic.confidence.method` may be `measurement uncertainty` (`Temporal-and-Epistemic-Ontology.md:278`). |
-| Base field set | **An Assessment's uncertainty.** "An assessment must identify: … uncertainty" (`Core-Ontology-Specification.md:260-266`). | An `uncertainty` subtype key or `epistemic.uncertainty`. A separate `UncertaintyAssessment` linked by a relationship. |
+| Base field set | **An Assessment's uncertainty.** "An assessment must identify: … uncertainty" (`Core-Ontology-Specification.md:260-266`). | `type: Assessment`, `subtype: SusceptibilityAssessment`, subtype key `uncertainty: "one susceptibility class either way; moraine geometry from a single DEM"`, plus `epistemic: {status: inferred, uncertainty: "one class either way"}`. A link to a separate `UncertaintyAssessment` has no registered predicate, so that linkage is open. |
+| `epistemic.confidence` | **A confidence that is not a probability.** "Confidence should not be treated as a universal probability. Every confidence value should identify its meaning or method." (`Temporal-and-Epistemic-Ontology.md:260-262`; shape `:266-271`). | `confidence: {value: 4, scale: "1_to_5_ordinal", method: expert_assessment}`: **valid**. `scale` carries the meaning, so no probability is implied. |
 | Lineage rule | **A Source with no record.** `Core-Ontology-Specification.md:285`. | `type: Source` with all three lineage lists empty: **valid**. |
 | Lineage rule | **Embedded-only lineage.** An Observation citing one Source, not promoted. | `source_nodes: [<Source id>]`, `record_ids: []`: **valid**. |
 | Lineage rule | **A pointer naming an unrelated record.** | `record_ids` names a record whose `object_id` ≠ this `id`: **rejected**. A non-Source object with all three lists empty: **rejected**. |
+| Lineage rule (AD7) | **An Observation transformed by tool X v1.2.** It has a source node and a transformation. | A `ProvenanceRecord` with `transformation.software: X`, `software_version: "1.2"`, named in `record_ids`: **valid**. The same Observation with embedded-only lineage (`source_nodes` only, no record): **rejected**. |
+| Parentage (ruling P) | **A susceptibility assessment derived from a lake growth feature.** The chain is at `Evidence-Provenance-and-Trust.md:141-147`. | Supplying only `source_nodes: [<Source id>]`, with no parent in `parent_nodes` or in a record's `parents`: **rejected**. A record whose `parents` names the lake growth feature: **valid**. |
 | `licensing` | **A copyrighted paper.** `Evidence-Provenance-and-Trust.md:241-263` stores "licence where known" (`:252`) and forbids redistributing the full PDF unless permitted. | A Source with `licensing.licence: reference_only` (`:267-280`) and `redistribution` stating not permitted. When the licence is unknown, `licence: unknown` is handled conservatively (`:280`). |
-| `licensing` vs record licensing | **A licence that changed after acquisition** (built from `:252` and `:280`). | The Source's `licensing.licence` is `open_redistribution` now. Its `ProvenanceRecord.licensing.licence` stays `restricted`, as at acquisition. Both hold, and neither overwrites the other. |
+| `licensing` vs record licensing | **A licence that changed after acquisition.** *Constructed*: the PRD does not narrate a licence changing over time. This case exercises the approver's acquisition-time decision (Decision 4), using `:252` and `:280`. | The Source's `licensing.licence` is `open_redistribution` now. Its `ProvenanceRecord.licensing.licence` stays `restricted`, as at acquisition. Both hold, and neither overwrites the other. |
 | Relationship entry | **A lake fed by a glacier.** `Cryosphere-Ontology.md:197`; `fed_by` is registered (registry `:211`). | `{predicate: fed_by, target: <Glacier id>, confidence: 0.9, status: accepted, source_nodes: [<Source id>], valid_time: {from: …}}`. Evidence beyond `source_nodes` is open (D19). |
 | `spatial` | **`GlacialLake` identity attributes** (`Cryosphere-Ontology.md:166-177`). | `geometry_ref`, `centroid`, `elevation_m`, `basin_ids`, `administrative_units`. |
 
@@ -122,6 +137,7 @@ Maintainer sign-off.
 | AD4 | Keep every OKF `spatial` key and `epistemic.uncertainty`, all optional. |
 | AD5 | **ADR-0015 is signed as is.** Its Status and Approver lines are updated. The `spatial.crs` default `EPSG:4326` and the inline `geometry` follow it. |
 | AD6 | `epistemic.confidence` is an optional `{value, scale, method}` object. `scale` is free text for now. |
+| AD7 | The embedded pointer is only for plain "derived from these nodes" lineage. Any transformation, software or software version, agent run or review requires a standalone `ProvenanceRecord`. FP4's shape is unchanged. |
 
 ## PRD amendments (ADR-0018)
 
@@ -146,43 +162,99 @@ Maintainer sign-off.
 
 **A3.** O old `:57` `cric_schema_version: "0.1"` → new `:57` `schema_version: "0.1"`.
 
-**A4–A7.** O frontmatter blocks, old → new:
+**A4–A7.** O frontmatter blocks, quoted verbatim. Differences: the three `knowledge_state` timestamps become `verification`; `spatial` gains a comment and the `crs` default; `epistemic` gains a comment and `confidence` becomes an object (`confidence_method` goes); `provenance` drops `source_uris`, `transformations`, `software`, `software_version`, `agent_run_id` and `human_review_ids`, and gains `record_ids` (the id in the example is illustrative: this ADR mints no namespace or type segment for `ProvenanceRecord`).
+
+A4, `knowledge_state` timestamps. Old O `:70-72`:
 
 ```yaml
-# old O :70-72                 # new O :70-73
-  accepted_at:                   verification:
-  rejected_at:                     method:
-  superseded_at:                   verified_by:
-                                   verified_at:
-# old O :91-99                 # new O :92-100
-spatial:                       spatial:  # optional block; every key optional
-  geometry:                      geometry:
-  geometry_ref:                  geometry_ref:
-  centroid:                      centroid:
-  bbox:                          bbox:
-  crs:                           crs: "EPSG:4326"
-  elevation_m:                   elevation_m:
-  administrative_units: []       administrative_units: []
-  basin_ids: []                  basin_ids: []
-# old O :101-106               # new O :102-109
-epistemic:                     epistemic:  # optional block; no default: an absent epistemic block is not `unknown`
-  status: observed               status: observed
-  confidence:                    confidence:
-  confidence_method:               value:
-  uncertainty:                     scale:
-  completeness:                    method:
-                                 uncertainty:
-                                 completeness:
-# old O :108-117               # new O :111-115
-provenance:                    provenance:
-  source_nodes: []               record_ids: ["CRIC:core:provenance_record:..."]
-  source_uris: []                source_nodes: []
-  parent_nodes: []               parent_nodes: []
-  transformations: []            content_sha256:
+  accepted_at:
+  rejected_at:
+  superseded_at:
+```
+
+New O `:70-73`:
+
+```yaml
+  verification:
+    method:
+    verified_by:
+    verified_at:
+```
+
+A5, `spatial`. Old O `:91-99`:
+
+```yaml
+spatial:
+  geometry:
+  geometry_ref:
+  centroid:
+  bbox:
+  crs:
+  elevation_m:
+  administrative_units: []
+  basin_ids: []
+```
+
+New O `:92-100`:
+
+```yaml
+spatial:  # optional block; every key optional
+  geometry:
+  geometry_ref:
+  centroid:
+  bbox:
+  crs: "EPSG:4326"
+  elevation_m:
+  administrative_units: []
+  basin_ids: []
+```
+
+A6, `epistemic`. Old O `:101-106`:
+
+```yaml
+epistemic:
+  status: observed
+  confidence:
+  confidence_method:
+  uncertainty:
+  completeness:
+```
+
+New O `:102-109`:
+
+```yaml
+epistemic:  # optional block; no default: an absent epistemic block is not `unknown`
+  status: observed
+  confidence:
+    value:
+    scale:
+    method:
+  uncertainty:
+  completeness:
+```
+
+A7, `provenance`. Old O `:108-117`:
+
+```yaml
+provenance:
+  source_nodes: []
+  source_uris: []
+  parent_nodes: []
+  transformations: []
   software:
   software_version:
   agent_run_id:
   human_review_ids: []
+  content_sha256:
+```
+
+New O `:111-115`:
+
+```yaml
+provenance:
+  record_ids: ["CRIC:knowledge:provenance_record:..."]
+  source_nodes: []
+  parent_nodes: []
   content_sha256:
 ```
 
@@ -252,8 +324,13 @@ CRICObject
 > provenance meets the field-versus-node conditions in "Fields and Nodes Serve Different
 > Purposes" above (Freeze Point 4, `decisions/0011-freeze-point-4-provenance-model.md`).
 > Every id in `record_ids` must name an existing `ProvenanceRecord` whose `object_id` is
-> this object's `id`. A `Source` may carry no lineage, because lineage starts there. The
-> shape of each block is ruled in
+> this object's `id`. The embedded fields record only plain "derived from these nodes"
+> lineage: as soon as there is any transformation, software or software version, agent
+> run or review to record, the object must have a standalone `ProvenanceRecord`, which
+> carries those fields. These rules are a minimum, not a substitute for parentage: a
+> derived object must name its actual parents, in `parent_nodes` or as the `parents` of
+> its `ProvenanceRecord` (`Evidence-Provenance-and-Trust.md`, Parentage). A `Source` may
+> carry no lineage, because lineage starts there. The shape of each block is ruled in
 > `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`; the OKF file form is
 > the Universal Frontmatter in `OKF-Knowledge-Graph-Specification.md`.
 
@@ -288,12 +365,21 @@ CO old `:372` `Captures lineage.` → new `:380`:
   together with Freeze Point 4 (ADR-0011, Consequence 1).
 - Tasks 9–10 implement Decisions 1–3 exactly.
 - D10 and D25 are closed. D36 is opened (AD3).
-- **Stale line citations.** PRD line citations in `src/cric_core/relationships/__init__.py`,
-  `src/cric_core/knowledge_state/__init__.py`,
-  `tests/relationships/test_direction_representation.py`, `docs/OPEN_QUESTIONS.md` and
-  `docs/PROJECT_FACTS.md` use pre-0019 line numbers. They are not edited here.
+- **Stale line citations.** PRD line citations in these files use pre-0019 line numbers,
+  and they are not edited here:
+  - `src/cric_core/relationships/__init__.py`;
+  - `src/cric_core/knowledge_state/__init__.py`;
+  - `src/cric_core/provenance/__init__.py` (E `:107` is now `:109`, and E `:265-275` is now
+    `:267-277`);
+  - `tests/relationships/test_direction_representation.py`;
+  - `tests/provenance/test_immutability.py` (E `:107` is now `:109`);
+  - `docs/OPEN_QUESTIONS.md`;
+  - `docs/PROJECT_FACTS.md`.
 - **Left open, not ruled:**
   - acceptance and rejection times where no review decision exists (Decision 7);
+  - how a validator knows an object is "derived", which it needs in order to enforce the
+    parentage requirement;
+  - the predicate linking an `Assessment` to an `UncertaintyAssessment`;
   - nullability of individual inner keys;
   - a closed vocabulary for `confidence.scale`;
   - relationship-entry `confidence` stays a scalar (OKF `:229`), unlike
@@ -306,9 +392,10 @@ CO old `:372` `Captures lineage.` → new `:380`:
 - `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, "PR 2: D10 ruling";
   the approver's decisions AD1–AD6, 2026-12-06.
 - R `:47`, `:80`, `:84`, `:118-128`, `:134-143`, `:158`, `:164-181`, `:211`.
+- `CRIC-PRD-MASTER.md:16`.
 - CO `:54-58`, `:64-127`, `:175-185`, `:260-266`, `:285`, `:380`.
 - O `:50-129`, `:225-235`, `:298-300`, `:425`.
-- E `:36`, `:62`, `:97-103`, `:114`, `:241-263`, `:267-280`.
+- E `:36`, `:62`, `:97-103`, `:114`, `:137-147`, `:241-263`, `:267-280`.
 - `Cryosphere-Ontology.md:158`, `:166-177`, `:191-197`.
-- `Temporal-and-Epistemic-Ontology.md:266-271`, `:278`.
+- `Temporal-and-Epistemic-Ontology.md:260-271`, `:278`.
 - ADR-0007, ADR-0010, ADR-0011, ADR-0012, ADR-0015, ADR-0016, ADR-0018.

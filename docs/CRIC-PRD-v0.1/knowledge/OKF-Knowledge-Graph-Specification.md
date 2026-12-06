@@ -109,7 +109,7 @@ epistemic:  # optional block; no default: an absent epistemic block is not `unkn
   completeness:
 
 provenance:
-  record_ids: ["CRIC:core:provenance_record:..."]
+  record_ids: ["CRIC:knowledge:provenance_record:..."]
   source_nodes: []
   parent_nodes: []
   content_sha256:

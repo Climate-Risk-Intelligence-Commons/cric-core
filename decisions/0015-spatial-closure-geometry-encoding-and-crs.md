@@ -104,6 +104,7 @@ that shape either.
    — not signed by him, and not his content; the blanket cleared the backlog but named nothing
    on this subject for it to ratify. One word from Ashley reverses this ruling in whole or in
    part.
+   2026-12-06: signed by Ashley Derrick (Core Maintainer) — see Status; reversal now requires a superseding ADR.
 2. **Supersedes the CRS justification first recorded in `docs/OPEN_QUESTIONS.md` D14** — that
    row is updated to point here rather than repeating the corrected reasoning a second time.
 3. **The Wave 2 spatial package (build-order item 4) must verify this ruling against the corpus
