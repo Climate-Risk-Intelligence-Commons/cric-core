@@ -20,8 +20,9 @@ The Core Maintainer decided the approach on 2026-12-06
 (`docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, "PR 2: D10 ruling"):
 a layered ruling; `ProvenanceRecord` stays standalone; non-Source objects must carry
 lineage; inner block shapes are ruled by precedence (`AGENTS.md` §3), block by block.
-After the first adversarial review, the approver decided six further points on
-2026-12-06 (AD1–AD6 below). This ADR records those decisions; it does not re-decide them.
+After adversarial review, the approver decided further points on 2026-12-06 (AD1–AD7),
+and the controller issued rulings P, R, S and T. This ADR records them; it does not
+re-decide them.
 
 ## Decision
 
@@ -59,7 +60,7 @@ lineage.
   conditions are met (`Core-Ontology-Specification.md:54-58`).
 - Every id in `record_ids` must name an existing `ProvenanceRecord` whose `object_id`
   equals this object's `id` (`Evidence-Provenance-and-Trust.md:36`, `:62`).
-- **AD7.** The embedded fields record only plain "derived from these nodes" lineage. As
+- **AD7 (approver decision, 2026-12-06).** The embedded fields record only plain "derived from these nodes" lineage. As
   soon as there is any transformation, software or software version, agent run or
   review to record, the object must have a standalone `ProvenanceRecord`, which already
   carries those fields.
@@ -69,13 +70,44 @@ lineage.
   (`Evidence-Provenance-and-Trust.md:137`), and Constitutional Rule 2, "Every
   significant derived value must be traceable to source evidence."
   (`CRIC-PRD-MASTER.md:16`).
+- **Record parents (ruling R).** The executable FP4 contract,
+  `_validate_significant_requires_parents` (`src/cric_core/provenance/__init__.py:282-300`,
+  ADR-0011 Decision 3), rejects any `ProvenanceRecord` for a non-Source object whose
+  `parents` list is empty. Executable contracts outrank PRD text (`AGENTS.md` §3). So
+  every record required here must name its parents, and a Source may be one of them: an
+  Observation measured from a Source names that Source. FP2 does not change this.
+- **Source URIs (ruling S).** The embedded form never carries URIs. An external URI is
+  kept in one of two places:
+  - on a Source object's `uris` attribute, with the object naming that Source in
+    `source_nodes`; or
+  - where no Source node exists, in a record's `source.uris`, with
+    `integrity.content_sha256` required (ADR-0011 Decision 4; enforced by
+    `_validate_conditional_source_hash`).
 
-**Freeze Point 4's content is untouched.** The record's shape, ADR-0011 Decision 1's
-promotion conditions, "significant" (a non-empty `parents` list) and the source-hash rule
-are all unchanged. Provenance that does not meet those conditions and has nothing beyond
-plain derivation stays embedded. AD7 is an FP2 rule about what the embedded form can
-hold: it has no fields for transformation, software, agent or review, so anything that
-needs them goes in a record.
+**Validation boundary (ruling T).** The following checks are structural, and the schema
+enforces them:
+
+- named ids exist;
+- the required lists are non-empty;
+- a record's `object_id` matches this object's `id`;
+- a record for a non-Source object has non-empty `parents`.
+
+Whether a named parent is the object's *actual* parent cannot be enforced by the
+schema. That is a provenance-audit or human-review judgement.
+
+**Freeze Point 4's shape is unchanged; AD7 narrows embedding from FP2's side.** AD7
+forces a record whenever there is a transformation, software, agent run or review to
+record, whether or not ADR-0011 Decision 1's field-versus-node conditions are met. None
+of these changes:
+
+- Decision 1's own conditions;
+- Decision 3 ("significant");
+- Decision 4 (the source hash);
+- the record shape.
+
+FP2 may rule this because ADR-0011 explicitly excluded the embedded shape from its
+signature: "FP4 does not settle an FP2 question as a side effect of answering its own"
+(`decisions/0011-freeze-point-4-provenance-model.md:55-61`).
 
 **The Source exemption is FP2's own.** FP4 exempts a Source's *record* from needing
 `parents`. FP2 exempts a Source *object* from needing any lineage at all, because
@@ -96,7 +128,8 @@ is renamed.
 | Removed | Where it goes now |
 |---|---|
 | `knowledge_state.accepted_at`, `rejected_at`, `superseded_at` | `temporal.system_time.superseded_at` (registry `:180`). Acceptance and rejection times can be recovered from `ReviewDecision` nodes (Freeze Point 7) or knowledge-state history where those exist; otherwise they are an open item. `verification.verified_at` is **not** an acceptance time. |
-| `provenance.source_uris`, `transformations`, `software`, `software_version`, `agent_run_id`, `human_review_ids` | the promoted `ProvenanceRecord` (`source.uris`, `transformation`, `agent`, `human_reviews`) |
+| `provenance.source_uris` | a Source object's `uris`, named in `source_nodes`. Where there is no Source node: a record's `source.uris`, with a hash (ruling S). |
+| `transformations`, `software`, `software_version`, `agent_run_id`, `human_review_ids` | the required `ProvenanceRecord` (`transformation`, `agent`, `human_reviews`) (AD7) |
 
 **Scope.** This applies to every `CRICObject` subtype across all five roots. It does not
 apply to `ProvenanceRecord`.
@@ -120,8 +153,11 @@ Maintainer sign-off.
 | Lineage rule | **A Source with no record.** `Core-Ontology-Specification.md:285`. | `type: Source` with all three lineage lists empty: **valid**. |
 | Lineage rule | **Embedded-only lineage.** An Observation citing one Source, not promoted. | `source_nodes: [<Source id>]`, `record_ids: []`: **valid**. |
 | Lineage rule | **A pointer naming an unrelated record.** | `record_ids` names a record whose `object_id` ≠ this `id`: **rejected**. A non-Source object with all three lists empty: **rejected**. |
-| Lineage rule (AD7) | **An Observation transformed by tool X v1.2.** It has a source node and a transformation. | A `ProvenanceRecord` with `transformation.software: X`, `software_version: "1.2"`, named in `record_ids`: **valid**. The same Observation with embedded-only lineage (`source_nodes` only, no record): **rejected**. |
-| Parentage (ruling P) | **A susceptibility assessment derived from a lake growth feature.** The chain is at `Evidence-Provenance-and-Trust.md:141-147`. | Supplying only `source_nodes: [<Source id>]`, with no parent in `parent_nodes` or in a record's `parents`: **rejected**. A record whose `parents` names the lake growth feature: **valid**. |
+| Lineage rule (AD7) | **An Observation transformed by tool X v1.2.** It has a source node and a transformation. | A `ProvenanceRecord` with `parents: [<Source id>]`, `transformation.software: X` and `software_version: "1.2"`, named in `record_ids`: **valid**. The same Observation with embedded-only lineage (`source_nodes` only, no record): **rejected**. |
+| Parentage (ruling P) | **A susceptibility assessment derived from a lake growth feature.** The chain is at `Evidence-Provenance-and-Trust.md:141-147`. | Supplying only `source_nodes: [<Source id>]`, with no parent in `parent_nodes` or in a record's `parents`: **rejected** by the rule. Under ruling T, enforcement for objects with no record is an audit check until "derived" can be detected. A record whose `parents` names the lake growth feature: **valid**. |
+| Record parents (ruling R) | **A review-only record** for a non-Source object. | With `parents: []`: **rejected** by the existing validator. The same record with `parents: [<its Source id>]`: **valid**. |
+| Source URIs (ruling S) | **A URI-only source.** A lake area observation whose parent is a lake polygon (`Evidence-Provenance-and-Trust.md:143-144`), with the scene fetched from an external URL that has no Source node (ADR-0011 `:51-53`). | A record with `source.uris: [<url>]`, `parents: [<lake polygon id>]` and `integrity.content_sha256: <hash>`: **valid**. The same record with no hash: **rejected**. A first-hop object with a URI and no parent node at all cannot satisfy ruling R: it needs a Source node. |
+| Validation boundary (ruling T) | **An Assessment naming a real but unrelated parent.** | This **passes structural validation**. It is a documented limitation, not a passing test: actual parentage is a provenance-audit or human-review check. |
 | `licensing` | **A copyrighted paper.** `Evidence-Provenance-and-Trust.md:241-263` stores "licence where known" (`:252`) and forbids redistributing the full PDF unless permitted. | A Source with `licensing.licence: reference_only` (`:267-280`) and `redistribution` stating not permitted. When the licence is unknown, `licence: unknown` is handled conservatively (`:280`). |
 | `licensing` vs record licensing | **A licence that changed after acquisition.** *Constructed*: the PRD does not narrate a licence changing over time. This case exercises the approver's acquisition-time decision (Decision 4), using `:252` and `:280`. | The Source's `licensing.licence` is `open_redistribution` now. Its `ProvenanceRecord.licensing.licence` stays `restricted`, as at acquisition. Both hold, and neither overwrites the other. |
 | Relationship entry | **A lake fed by a glacier.** `Cryosphere-Ontology.md:197`; `fed_by` is registered (registry `:211`). | `{predicate: fed_by, target: <Glacier id>, confidence: 0.9, status: accepted, source_nodes: [<Source id>], valid_time: {from: …}}`. Evidence beyond `source_nodes` is open (D19). |
@@ -348,15 +384,12 @@ CO old `:372` `Captures lineage.` → new `:380`:
 
 ## Alternatives
 
-- **Universal Frontmatter as the contract.** Rejected. The Core Ontology defines the
-  type, and the frontmatter serialises it.
 - **`ProvenanceRecord` as a `CRICObject`.** Rejected by the approver. It would need
   provenance of its own, which is circular.
 - **A record required on every non-Source object.** Rejected (AD2). That would change
   FP4's promotion rule.
-- **Keep the nine-field embedded provenance.** Rejected. It would hold two copies of the
-  lineage that can drift apart.
-- **Narrow `spatial` to four keys.** Rejected (AD4). The PRD would lose fields.
+- **Keep the nine-field embedded provenance.** Rejected: two copies of lineage that can
+  drift apart.
 
 ## Consequences
 
