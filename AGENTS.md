@@ -349,7 +349,7 @@ approver. It is a reviewer, never a primary implementer.
 | Project facts | `docs/PROJECT_FACTS.md` | Implementer |
 | Lessons | `docs/LESSONS.md` | Implementer |
 | Role→holder roster | `MAINTAINERS.md` | Core Maintainer |
-| Authoritative PRD | `docs/CRIC-PRD-v0.1/` | Nobody amends while implementing it |
+| Authoritative PRD | `docs/CRIC-PRD-v0.1/` | Amended only by ADR (ADR-0018) |
 | Build-time team charter | `docs/CRIC-Implementation-Team/` | Approver |
 | Plan state | `.planning/` | Written by planning tooling only — never hand-written |
 
