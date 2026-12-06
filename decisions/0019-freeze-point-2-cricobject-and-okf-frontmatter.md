@@ -18,7 +18,7 @@ The Core Maintainer decided the approach on 2026-12-06
 (`docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, "PR 2: D10 ruling"):
 a layered ruling; `ProvenanceRecord` stays standalone; non-Source objects carry lineage;
 inner blocks are ruled by precedence (`AGENTS.md` §3). After adversarial review the
-approver decided AD1–AD7 and the controller issued rulings P and R–X (U replaces S),
+approver decided AD1–AD7 and the controller issued rulings P and R–Z (U replaces S),
 labelled where they apply. This ADR records them; it does not re-decide them.
 
 ## Decision
@@ -50,11 +50,11 @@ lineage. `E` is `Evidence-Provenance-and-Trust.md`; `prov` is
 
 | Rule | Content | Basis |
 |---|---|---|
-| Minimum | Every `CRICObject` except `type: Source` carries lineage: at least one of `record_ids`, `source_nodes`, `parent_nodes` is non-empty. Lineage starts at a Source; this object-level exemption is FP2's own (FP4 exempts a Source's *record* from `parents`). | AD2 |
+| Minimum | Every `CRICObject` except `type: Source` names a parent: `parent_nodes` or `record_ids` (whose record has `parents`) is non-empty. `source_nodes` alone never suffices. A Source is the only lineage root (FP4 exempts only a Source's record from `parents`). | AD2, tightened by **controller rulings Y, Z** as a consequence of P and V; **flagged for the approver at sign-off** |
 | Promotion | A standalone `ProvenanceRecord` is required when ADR-0011 Decision 1's conditions are met. | `Core-Ontology-Specification.md:54-58` |
 | Record pointers | Every id in `record_ids` names an existing `ProvenanceRecord` whose `object_id` equals this object's `id`. | E `:36`, `:62` |
 | Plain derivation only | The embedded fields record only plain "derived from these nodes" lineage. Any transformation, software or software version, agent run or review requires a standalone `ProvenanceRecord`. | **AD7** (approver decision) |
-| Sources and parents | `source_nodes` is the evidence consulted; `parent_nodes` is the objects this one was derived from. The minimum is necessary, not sufficient: a derived object names its actual parents, in `parent_nodes` or its record's `parents`. An object obtained directly from a Source or `DataAsset` names it in **both**, as an FP4 record does in `source.node_ids` and `parents`. | **Controller rulings P, V.** "Derived objects must list their parent objects." (E `:137`); Rule 2, "Every significant derived value must be traceable to source evidence." (`CRIC-PRD-MASTER.md:16`) |
+| Sources and parents | `source_nodes` is the evidence consulted; `parent_nodes` is the objects this one was derived from. Every non-Source object is derived and names its actual parents, in `parent_nodes` or its record's `parents`. An object obtained directly from a Source or `DataAsset` names it in **both**, as an FP4 record does in `source.node_ids` and `parents`. | **Controller rulings P, V.** "Derived objects must list their parent objects." (E `:137`); Rule 2, "Every significant derived value must be traceable to source evidence." (`CRIC-PRD-MASTER.md:16`) |
 | Record parents | `_validate_significant_requires_parents` (`prov:282-300`, ADR-0011 Decision 3) rejects a record for a non-Source object with empty `parents`. Executable contracts outrank PRD text (`AGENTS.md` §3), so every record here names its parents; a Source may be one. | **Controller ruling R.** |
 | URIs | The embedded form never carries URIs. An external URI is kept (a) on a `DataAsset` node that the object names in `source_nodes` (or a record in `source.node_ids`): the node ADR-0011 Decision 4 assumes, "dereferencing the `Asset`/`DataAsset` the node id points to" (`0011:48-53`); or (b) in a record's `source.uris`. The hash condition is FP4's exactly: `integrity.content_sha256` is required iff `source.node_ids` is empty and `source.uris` is non-empty (`prov:308`). FP2 adds no hash rule. | **Controller rulings U, X.** `Asset` "Core attributes:" include "- URI;" and "- hash;" (`Core-Ontology-Specification.md:303-306`); `DataAsset` is the canonical type (registry `:88`). |
 
@@ -63,10 +63,10 @@ run; one object cannot see its chain:
 
 | Check | Where it runs | Failure |
 |---|---|---|
-| Lineage minimum; record `parents` non-empty for a non-Source object; the FP4 hash condition | per object (schema, FP4 validators) | rejected |
+| A non-Source object names a parent (Z); a non-Source object's record has `parents`; the FP4 hash condition | per object (schema, FP4 validators) | rejected |
 | Every named id exists; a record's `object_id` equals the naming object's `id` | graph: the planned `cric_core.okf.check_graph` (`docs/superpowers/plans/2026-12-06-cric-core-remedy.md:590-593`) | `dangling_reference`, `missing_record`, `record_object_mismatch` |
 | Lineage is acyclic | graph | `lineage_cycle` |
-| Every non-Source, non-`DataAsset` object's lineage reaches a Source or `DataAsset` | graph | `lineage_unrooted` |
+| Every non-Source object's lineage reaches a Source; a `DataAsset` is not a root | graph | `lineage_unrooted` |
 | A named parent is the object's *actual* parent | provenance audit or human review | not schema-enforceable |
 
 **Freeze Point 4's shape is unchanged; AD7 narrows embedding from FP2's side.** AD7
@@ -108,23 +108,23 @@ the record has no relationship field: a Freeze Point 4 item, open as D36.
 | Base field set | **An Assessment's uncertainty.** "An assessment must identify: … uncertainty" (`Core-Ontology-Specification.md:260-266`). | `subtype: SusceptibilityAssessment`, subtype key `uncertainty: "one class either way; single DEM"`, plus `epistemic: {status: inferred, uncertainty: "one class either way"}`. A link to an `UncertaintyAssessment` has no registered predicate (open). |
 | `epistemic.confidence` | **A non-probability confidence.** "Confidence should not be treated as a universal probability." (`Temporal-and-Epistemic-Ontology.md:260`). | `{value: 4, scale: "1_to_5_ordinal", method: expert_assessment}`: **valid**; `scale` carries the meaning. |
 | Minimum, record pointers | **A Source with no record** (`Core-Ontology-Specification.md:285`). | `type: Source`, all three lists empty: **valid**. A non-Source with all three empty: **rejected**. `record_ids` naming a record whose `object_id` ≠ this `id`: **rejected** (`record_object_mismatch`). |
-| Sources and parents (V) | **Embedded-only lineage.** An Observation obtained directly from one Source. | `source_nodes` and `parent_nodes` both `[<Source id>]`, `record_ids: []`: **valid**. `source_nodes` only names no parent: fails parentage (audit, ruling T). |
+| Sources and parents (V) | **Embedded-only lineage.** An Observation obtained directly from one Source. | `source_nodes` and `parent_nodes` both `[<Source id>]`, `record_ids: []`: **valid**. `source_nodes` only: **rejected** per object (rule Z). |
 | AD7 | **An Observation transformed by tool X v1.2.** | A record with `source.node_ids` and `parents` both `[<Source id>]` and `transformation.software: X`, `software_version: "1.2"`: **valid**. Embedded-only: **rejected**. |
-| Sources and parents (P) | **A susceptibility assessment derived from a lake growth feature** (E `:141-147`). | Only `source_nodes: [<Source id>]`: **rejected** (audit without a record, ruling T). A record with the feature in `parents`: **valid**. |
+| Sources and parents (P) | **A susceptibility assessment derived from a lake growth feature** (E `:141-147`). | Only `source_nodes: [<Source id>]`: **rejected** per object (rule Z). Naming the wrong parent: audit (T). A record with the feature in `parents`: **valid**. |
 | Record parents (R) | **A review-only record** for a non-Source object. | `parents: []`: **rejected** (`prov:282-300`). `parents: [<its Source id>]`: **valid**. |
 | URIs (U) | **A satellite scene fetched from a URL** (`Asset` URI: `Core-Ontology-Specification.md:305`). | `{type: DataAsset, uri: <url>, hash: <sha256>, provenance: {source_nodes: [<Source id>], parent_nodes: [<Source id>]}}`, and an Observation with `source_nodes` and `parent_nodes` both `[<DataAsset id>]`: **valid**. The URL is on the `DataAsset` only. |
-| URIs (U, X) | **A URI-only record.** A lake area observation whose parent is a lake polygon (E `:143-144`); the scene URL has no node (ADR-0011 `:51-53`). | Record with `source.uris: [<url>]`, `parents: [<lake polygon id>]`, `integrity.content_sha256`: **valid**. No hash: **rejected** (`prov:308`). A first hop with only a URI fails ruling R: it needs a Source or `DataAsset` parent. |
+| URIs (U, X) | **A URI-only record.** A lake area observation whose parent is a lake polygon (E `:143-144`); the scene URL has no node (ADR-0011 `:51-53`). | Record with `source.uris: [<url>]`, `parents: [<lake polygon id>]`, `integrity.content_sha256`: **valid**. No hash: **rejected** (`prov:308`). |
 | URIs (X) | **Mixed source.** A record with `source.node_ids: [<DataAsset id>]` and `source.uris: [<url>]`. | No `content_sha256`: **valid** (`source.node_ids` is non-empty, `prov:308`). |
 | Graph (W) | **A lineage cycle.** Two Observations naming each other in `parent_nodes`. | Each passes per-object validation; the graph check **rejects** both (`lineage_cycle`). |
-| Graph (W) | **An unrooted chain.** An Assessment whose parent Claim has no further lineage. | Graph check **rejects** it (`lineage_unrooted`); the Claim also fails the per-object minimum. |
+| Graph (W) | **An unrooted chain.** An Assessment whose parent Claim has no further lineage. | Never reaches a Source: graph check **rejects** it (`lineage_unrooted`); the Claim also fails rule Z. Likewise a chain ending at a parentless `DataAsset`. |
 | Boundary (T) | **An Assessment naming a real but unrelated parent.** | **Passes structural validation**: a documented limitation, not a passing test. |
 | `licensing` | **A copyrighted paper.** E `:241-263` stores "licence where known" (`:252`); no full-PDF redistribution unless permitted. | A Source with `licensing.licence: reference_only` (`:267-280`), `redistribution` not permitted. Unknown: `licence: unknown`, handled conservatively (`:280`). |
 | `licensing` vs record licensing | **A licence changed after acquisition.** *Constructed* (not narrated by the PRD) from `:252`, `:280`, to exercise Decision 4. | The Source's `licensing.licence` is `open_redistribution`; its record's stays `restricted`. Both hold. |
 | Relationship entry | **A lake fed by a glacier.** `Cryosphere-Ontology.md:197`; `fed_by` is registered (registry `:211`). | `{predicate: fed_by, target: <Glacier id>, confidence: 0.9, status: accepted, source_nodes: [<Source id>], valid_time: {from: …}}`. Evidence beyond `source_nodes` is open (D19). |
 | `spatial` | **`GlacialLake` identity attributes** (`Cryosphere-Ontology.md:166-177`). | `geometry_ref`, `centroid`, `elevation_m`, `basin_ids`, `administrative_units`. |
 
-The example's `uri` and `hash` keys render the PRD's "URI" and "hash"; the `DataAsset`
-subtype schema is not ruled here.
+The example's `uri` and `hash` keys render the PRD's attributes; the `DataAsset` schema
+is not ruled here.
 
 ### Approver decisions recorded, 2026-12-06
 
@@ -138,7 +138,7 @@ subtype schema is not ruled here.
 | AD6 | `epistemic.confidence` is an optional `{value, scale, method}`; `scale` is free text. |
 | AD7 | The embedded pointer is only for plain "derived from these nodes" lineage. FP4's shape is unchanged. |
 
-Controller rulings P and R–X are recorded in Decision 3. Ruling S (a Source object's
+Controller rulings P and R–Z are recorded in Decision 3. Ruling S (a Source object's
 `uris`) is replaced by U: the PRD gives `Source` no URI attribute.
 
 ## PRD amendments (ADR-0018)
@@ -321,20 +321,23 @@ CRICObject
 >
 > `provenance` is the object's embedded lineage: `record_ids`, `source_nodes`,
 > `parent_nodes` and `content_sha256`. Every `CRICObject` except one whose `type` is
-> `Source` must carry lineage, meaning at least one of `record_ids`, `source_nodes` and
-> `parent_nodes` is non-empty. A standalone `ProvenanceRecord` is required when the
-> provenance meets the field-versus-node conditions in "Fields and Nodes Serve Different
-> Purposes" above (Freeze Point 4, `decisions/0011-freeze-point-4-provenance-model.md`).
-> Every id in `record_ids` must name an existing `ProvenanceRecord` whose `object_id` is
-> this object's `id`. The embedded fields record only plain "derived from these nodes"
-> lineage: as soon as there is any transformation, software or software version, agent
-> run or review to record, the object must have a standalone `ProvenanceRecord`, which
-> carries those fields. These rules are a minimum, not a substitute for parentage: a
-> derived object must name its actual parents, in `parent_nodes` or as the `parents` of
-> its `ProvenanceRecord` (`Evidence-Provenance-and-Trust.md`, Parentage). A `Source` may
-> carry no lineage, because lineage starts there. The shape of each block is ruled in
-> `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`; the OKF file form is
-> the Universal Frontmatter in `OKF-Knowledge-Graph-Specification.md`.
+> `Source` must name at least one parent: `parent_nodes` is non-empty, or `record_ids`
+> is non-empty (a record for a non-`Source` object always names `parents`).
+> `source_nodes` records the evidence consulted and never suffices alone. A standalone
+> `ProvenanceRecord` is required when the provenance meets the field-versus-node
+> conditions in "Fields and Nodes Serve Different Purposes" above (Freeze Point 4,
+> `decisions/0011-freeze-point-4-provenance-model.md`). Every id in `record_ids` must
+> name an existing `ProvenanceRecord` whose `object_id` is this object's `id`. The
+> embedded fields record only plain "derived from these nodes" lineage: as soon as there
+> is any transformation, software or software version, agent run or review to record,
+> the object must have a standalone `ProvenanceRecord`, which carries those fields.
+> These rules check that a parent is named, not that it is the actual parent: every
+> non-`Source` object is derived and must name its actual parents, in `parent_nodes` or
+> as the `parents` of its `ProvenanceRecord` (`Evidence-Provenance-and-Trust.md`,
+> Parentage). A `Source` may carry no lineage: it is the only place lineage starts. The
+> shape of each block is ruled in
+> `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`; the OKF file form
+> is the Universal Frontmatter in `OKF-Knowledge-Graph-Specification.md`.
 
 CO old `:372` `Captures lineage.` → new `:380`:
 
@@ -367,7 +370,7 @@ CO old `:372` `Captures lineage.` → new `:380`:
   `tests/provenance/test_immutability.py`, `docs/OPEN_QUESTIONS.md`,
   `docs/PROJECT_FACTS.md` (e.g. E `:107` is now `:109`, `:265-275` now `:267-277`).
 - **Left open, not ruled:** acceptance and rejection times where no review decision
-  exists; how a validator knows an object is "derived"; the predicate linking an
+  exists; the predicate linking an
   `Assessment` to an `UncertaintyAssessment`; nullability of inner keys; a closed
   vocabulary for `confidence.scale`; relationship-entry `confidence` stays a scalar (OKF
   `:229`); `ProvenanceRecord` files carry no `schema_version`; the `DataAsset` subtype
