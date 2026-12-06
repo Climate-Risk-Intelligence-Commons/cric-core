@@ -8,9 +8,9 @@ restate or override anything in `AGENTS.md`.
 
 ## Fan-out mechanism
 
-`AGENTS.md` §18 sets the policy: when a work package may split, the four admission
-tests, the vacuous-disjointness fix, and the redundant-fan-out anti-pattern. This is
-how it is carried out here:
+When fan-out is chosen (optional, ADR-0017), `AGENTS.md` §18 sets the policy: the four
+admission tests, the vacuous-disjointness fix, and the redundant-fan-out anti-pattern.
+This is how it is carried out here:
 
 - Dispatch children with the **Agent tool**, one call per child, all in one message so
   they run concurrently.
