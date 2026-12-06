@@ -160,8 +160,7 @@ meaning of a stable core type.
 
 ## 9. Roles: two hats
 
-Roles are defined by mandate, not by harness, model or identity. Any agent or person can
-wear either hat.
+Defined by mandate, not by harness, model or identity.
 
 ### Implementer
 
@@ -172,15 +171,23 @@ wear either hat.
 - Also carries the **Build & Release brief**: repository scaffolding, licences,
   CODEOWNERS, branch protection and CI configuration, versioned package publication,
   and (Phase 14) the release manifest, compatibility matrix and reproducibility
-  instructions. This confers no right to merge product-code branches.
+  instructions. Every Phase 0 repository is created directly in the
+  `Climate-Risk-Intelligence-Commons` org, never under a personal account. In Phases
+  1-13 apply the Phase 0 template to each repository as it comes online and flag drift.
+  This confers no right to merge product-code branches.
+- Records decisions: one ADR per decision (alternatives, rationale, approver, date,
+  consequences). An ADR recording a Freeze Point (§7) names the Core Maintainer who
+  approved it, by name and date, and states that reversal requires a formal migration.
 
 ### Reviewer
 
 - For Freeze Point and security PRs: a **different engine** than the implementer, in
   adversarial mode (§19), plus the approver.
 - For everything else: the approver.
-- Passing tests does not establish scientific validity; the reviewer also checks
-  scope, licensing, security, safety and documentation.
+- Passing tests does not establish scientific validity. The reviewer checks scope and
+  the seven Review Dimensions in `community/Contribution-and-Review-Process.md` (code
+  correctness, schema correctness, scientific validity, licensing, security, safety,
+  documentation): tight on §16 triggers, light elsewhere.
 - Never the reviewer of one's own work. Escalate §16 triggers; never self-approve.
 
 ## 10. Retired
@@ -210,8 +217,6 @@ Retired by ADR-0017 (2026-12-06).
 
 ## 13. Local development
 
-Not a project requirement: the shortest path to a working checkout.
-
 - **Virtual environment, for CI parity**, at `.venv/` in the repo root:
 
   ```sh
@@ -224,9 +229,8 @@ Not a project requirement: the shortest path to a working checkout.
   `ruff` or `mypy`. If `.venv/` can't run `ruff --version`, populate it.
 
 - **Symptom: `ModuleNotFoundError: No module named 'encodings'` from an otherwise
-  healthy `python3`.** Your agent harness or launcher — an AppImage wrapper is the
-  usual culprit — is leaking `PYTHONHOME` and `PYTHONPATH` into child processes,
-  including into venvs. Fix by unsetting them for the call:
+  healthy `python3`.** Your harness or launcher (often an AppImage
+  wrapper) is leaking `PYTHONHOME` and `PYTHONPATH` into child processes. Unset them:
 
   ```sh
   env -u PYTHONHOME -u PYTHONPATH python3 -m venv .venv
@@ -349,13 +353,9 @@ approver. It is a reviewer, never a primary implementer.
 | Build-time team charter | `docs/CRIC-Implementation-Team/` | Approver |
 | Plan state | `.planning/` | Written by planning tooling only — never hand-written |
 
-**`decisions/`, not `docs/adr/`** — settled in ADR-0001, and checked against the
-mechanism rather than assumed. ADR discovery tooling matches a numbered-filename
-convention (`NNNN-*.md`) wherever it lives, so the folder name is not load-bearing. This
-keeps `docs/` for narrative and reference material and gives the ratified-decision log
-its own append-only top-level folder, consistent with the sibling EnergyMatrix project.
-Do not re-open this on the assumption that `docs/adr/` is required for tooling; it is
-not.
+**`decisions/`, not `docs/adr/`** — settled in ADR-0001. ADR discovery tooling matches
+the numbered-filename convention (`NNNN-*.md`) wherever it lives, so the folder name is
+not load-bearing; `docs/` stays for narrative material. Do not re-open this.
 
 The PRD may be amended, by ADR, per ADR-0018.
 
