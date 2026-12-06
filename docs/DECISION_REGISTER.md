@@ -25,6 +25,7 @@ applicable, otherwise `Proposed` / `Accepted` / `Superseded`.
 | [0016](../decisions/0016-fp3-temporal-field-exclusions.md) | FP3 interface — `valid_time.open_ended` and `observation_time.precision` excluded, `event_time.uncertainty` concept cleared / shape open (D34) | Accepted | Engineering Coordinator | 2026-09-05 | No (closes an interface gap beneath Freeze Point 3) |
 | [0017](../decisions/0017-review-model-and-optional-fanout.md) | Two-hat review model; fan-out is optional | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
 | [0018](../decisions/0018-prd-amendment-by-adr.md) | The PRD may be amended, by ADR | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
+| [0019](../decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md) | Freeze Point 2 — `CRICObject` base and OKF frontmatter; PRD amended (D10, D25) | Proposed — Architecture Freeze Point 2 candidate | Ashley Derrick (Core Maintainer) — pending signature | 2026-12-06 | **Yes — Freeze Point 2 of 8** (candidate) |
 
 > Decision evidence before 2026-12 cites events on a private, key-gated relay
 > and is not publicly readable. From ADR-0017 on, evidence is PRs, commits,

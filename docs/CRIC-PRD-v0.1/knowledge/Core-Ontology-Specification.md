@@ -93,10 +93,11 @@ CRICObject
 │   ├── OntologyProposal
 │   └── MigrationRecord
 └── QualityObject
-    ├── ProvenanceRecord
     ├── QualityAssessment
     └── UncertaintyAssessment
 ```
+
+`ProvenanceRecord` is not in this hierarchy. It is a standalone lineage node, not a `CRICObject`: it does not inherit the `CRICObject` fields, and its shape is ruled by Freeze Point 4 (`decisions/0011-freeze-point-4-provenance-model.md`). See `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`.
 
 ---
 
@@ -117,6 +118,13 @@ Every canonical CRIC object inherits:
 - `licensing`;
 - `relationships`;
 - `tags`.
+
+It may also carry two optional blocks:
+
+- `spatial`;
+- `epistemic`.
+
+`provenance` is a pointer to one or more standalone `ProvenanceRecord`s, which hold the full lineage. It must name at least one `ProvenanceRecord` on every `CRICObject` except one whose `type` is `Source`, which may name none because lineage starts there. The shape of each block is ruled in `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`; the OKF file form is the Universal Frontmatter in `OKF-Knowledge-Graph-Specification.md`.
 
 ---
 
@@ -369,7 +377,7 @@ Records how canonical knowledge was migrated between schema or ontology versions
 
 ## `ProvenanceRecord`
 
-Captures lineage.
+Captures lineage. Listed here for reference only: it is a standalone lineage node, not a `CRICObject` and not a `QualityObject` (see Root Types).
 
 ## `QualityAssessment`
 
