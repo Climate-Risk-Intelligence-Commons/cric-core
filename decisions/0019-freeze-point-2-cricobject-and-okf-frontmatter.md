@@ -18,7 +18,7 @@ The Core Maintainer decided the approach on 2026-12-06
 (`docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, "PR 2: D10 ruling"):
 a layered ruling; `ProvenanceRecord` stays standalone; non-Source objects carry lineage;
 inner blocks are ruled by precedence (`AGENTS.md` §3). After adversarial review the
-approver decided AD1–AD7 and the controller issued rulings P and R–Z (U replaces S),
+approver decided AD1–AD7 and the controller issued rulings P and R–AC (U replaces S),
 labelled where they apply. This ADR records them; it does not re-decide them.
 
 ## Decision
@@ -52,28 +52,30 @@ lineage. `E` is `Evidence-Provenance-and-Trust.md`; `prov` is
 |---|---|---|
 | Minimum | Every `CRICObject` except `type: Source` names a parent: `parent_nodes` or `record_ids` (whose record has `parents`) is non-empty. `source_nodes` alone never suffices. A Source is the only lineage root (FP4 exempts only a Source's record from `parents`). | AD2, tightened by **controller rulings Y, Z** as a consequence of P and V; **flagged for the approver at sign-off** |
 | Promotion | A standalone `ProvenanceRecord` is required when ADR-0011 Decision 1's conditions are met. | `Core-Ontology-Specification.md:54-58` |
-| Record pointers | Every id in `record_ids` names an existing `ProvenanceRecord` whose `object_id` equals this object's `id`. | E `:36`, `:62` |
+| Record pointers | Every `record_ids` entry names an existing record whose `object_id` is this `id`. | E `:36`, `:62` |
 | Plain derivation only | The embedded fields record only plain "derived from these nodes" lineage. Any transformation, software or software version, agent run or review requires a standalone `ProvenanceRecord`. | **AD7** (approver decision) |
 | Sources and parents | `source_nodes` is the evidence consulted; `parent_nodes` is the objects this one was derived from. Every non-Source object is derived and names its actual parents, in `parent_nodes` or its record's `parents`. An object obtained directly from a Source or `DataAsset` names it in **both**, as an FP4 record does in `source.node_ids` and `parents`. | **Controller rulings P, V.** "Derived objects must list their parent objects." (E `:137`); Rule 2, "Every significant derived value must be traceable to source evidence." (`CRIC-PRD-MASTER.md:16`) |
 | Record parents | `_validate_significant_requires_parents` (`prov:282-300`, ADR-0011 Decision 3) rejects a record for a non-Source object with empty `parents`. Executable contracts outrank PRD text (`AGENTS.md` §3), so every record here names its parents; a Source may be one. | **Controller ruling R.** |
-| URIs | The embedded form never carries URIs. An external URI is kept (a) on a `DataAsset` node that the object names in `source_nodes` (or a record in `source.node_ids`): the node ADR-0011 Decision 4 assumes, "dereferencing the `Asset`/`DataAsset` the node id points to" (`0011:48-53`); or (b) in a record's `source.uris`. The hash condition is FP4's exactly: `integrity.content_sha256` is required iff `source.node_ids` is empty and `source.uris` is non-empty (`prov:308`). FP2 adds no hash rule. | **Controller rulings U, X.** `Asset` "Core attributes:" include "- URI;" and "- hash;" (`Core-Ontology-Specification.md:303-306`); `DataAsset` is the canonical type (registry `:88`). |
+| URIs | The embedded form never carries URIs. An external URI is kept (a) in a record's `source.uris`, the route fully defined today; or (b) on a `DataAsset` node that the object names in `source_nodes` (or a record in `source.node_ids`): the node ADR-0011 Decision 4 assumes, "dereferencing the `Asset`/`DataAsset` the node id points to" (`0011:48-53`). `DataAsset`'s own URI and hash keys are a subtype contract outside FP2's closed base, defined when `DataAsset` is implemented (AB). The hash condition is FP4's exactly: `integrity.content_sha256` is required iff `source.node_ids` is empty and `source.uris` is non-empty (`prov:308`). FP2 adds no hash rule. | **Controller rulings U, X, AB.** `Asset` "Core attributes:" include "- URI;" and "- hash;" (`Core-Ontology-Specification.md:303-306`); `DataAsset` is the canonical type (registry `:88`). |
 
-**Validation boundary (controller rulings T, W).** Structural checks split by where they
-run; one object cannot see its chain:
+**Validation boundary (controller rulings T, W, AA).** Structural checks split by where
+they run; one object cannot see its chain. **Lineage edges** run from each object to its
+`parent_nodes` and to the `parents` of every record it names in `record_ids`;
+`source_nodes` are not lineage edges. `lineage_cycle` is any cycle over these edges.
+`lineage_unrooted` is any path along them that ends at a non-Source node: every branch,
+not just one, must root at a Source.
 
 | Check | Where it runs | Failure |
 |---|---|---|
 | A non-Source object names a parent (Z); a non-Source object's record has `parents`; the FP4 hash condition | per object (schema, FP4 validators) | rejected |
-| Every named id exists; a record's `object_id` equals the naming object's `id` | graph: the planned `cric_core.okf.check_graph` (`docs/superpowers/plans/2026-12-06-cric-core-remedy.md:590-593`) | `dangling_reference`, `missing_record`, `record_object_mismatch` |
-| Lineage is acyclic | graph | `lineage_cycle` |
-| Every non-Source object's lineage reaches a Source; a `DataAsset` is not a root | graph | `lineage_unrooted` |
+| Every named id exists; a record's `object_id` equals the naming object's `id` | graph (planned `check_graph`, `docs/superpowers/plans/2026-12-06-cric-core-remedy.md:590-593`) | `dangling_reference`, `missing_record`, `record_object_mismatch` |
+| No lineage cycle; every lineage path ends at a Source (a `DataAsset` is not a root) | graph | `lineage_cycle`, `lineage_unrooted` |
 | A named parent is the object's *actual* parent | provenance audit or human review | not schema-enforceable |
 
-**Freeze Point 4's shape is unchanged; AD7 narrows embedding from FP2's side.** AD7
-forces a record whether or not ADR-0011 Decision 1's conditions are met; Decisions 1, 3
-and 4 and the record shape are unchanged. ADR-0011 excluded the embedded shape: "FP4
-does not settle an FP2 question as a side effect of answering its own"
-(`decisions/0011-freeze-point-4-provenance-model.md:55-61`).
+**FP4's shape is unchanged; AD7 narrows embedding from FP2's side**, whether or not
+ADR-0011 Decision 1's conditions are met; Decisions 1, 3, 4 and the record shape stand.
+ADR-0011 excluded the embedded shape: "FP4
+does not settle an FP2 question as a side effect of answering its own" (`0011:55-61`).
 
 **4. D25 (approver's decision, approved design 2026-12-06).** `CRICObject.licensing`
 (six keys) is the object's current licence; `ProvenanceRecord.licensing` (three keys) is
@@ -88,7 +90,7 @@ is renamed.
 
 | Removed | Where it goes now |
 |---|---|
-| `knowledge_state.accepted_at`, `rejected_at`, `superseded_at` | `temporal.system_time.superseded_at` (registry `:180`). Acceptance and rejection times: `ReviewDecision` nodes (Freeze Point 7) or knowledge-state history where they exist, else open. `verification.verified_at` is **not** an acceptance time. |
+| `knowledge_state.accepted_at`, `rejected_at`, `superseded_at` | `temporal.system_time.superseded_at` (registry `:180`); acceptance and rejection times from `ReviewDecision` nodes (FP7) where they exist, else open. `verified_at` is **not** an acceptance time. |
 | `provenance.source_uris` | the URI attribute of a `DataAsset` named in `source_nodes`; otherwise a record's `source.uris`, hashed under FP4's condition (rulings U, X). |
 | `transformations`, `software`, `software_version`, `agent_run_id`, `human_review_ids` | the record's `transformation`, `agent`, `human_reviews` (AD7) |
 
@@ -103,28 +105,29 @@ the record has no relationship field: a Freeze Point 4 item, open as D36.
 
 | Closed set | PRD-documented case | Representation / outcome |
 |---|---|---|
-| Base field set, serialisation | **An `unknown` lake classification.** `Cryosphere-Ontology.md:191` lists `unknown`. `:193`: "Classification must permit multiple claims if sources disagree." | A `GlacialLake` subtype key holds `unknown` (not `epistemic.status`; D13 moot). Disagreement: two `Claim`s (`moraine_dammed`, `ice_dammed`), both valid (OKF `:425`). `unknown` is never coerced to a negative (registry `:158`). |
+| Base field set, serialisation | **An `unknown` lake classification** (`Cryosphere-Ontology.md:191`); "Classification must permit multiple claims if sources disagree." (`:193`) | A `GlacialLake` subtype key holds `unknown` (not `epistemic.status`). Disagreement: two valid `Claim`s (OKF `:425`). Never coerced to a negative (registry `:158`). |
 | Base field set, `epistemic` | **Measurement uncertainty.** OKF `:298-300`; `Cryosphere-Ontology.md:158`. | Observation subtype keys `method`, `uncertainty` (`Core-Ontology-Specification.md:175-185`); `confidence.method: measurement uncertainty` (`Temporal-and-Epistemic-Ontology.md:278`). |
-| Base field set | **An Assessment's uncertainty.** "An assessment must identify: … uncertainty" (`Core-Ontology-Specification.md:260-266`). | `subtype: SusceptibilityAssessment`, subtype key `uncertainty: "one class either way; single DEM"`, plus `epistemic: {status: inferred, uncertainty: "one class either way"}`. A link to an `UncertaintyAssessment` has no registered predicate (open). |
+| Base field set | **An Assessment's uncertainty.** "An assessment must identify: … uncertainty" (`Core-Ontology-Specification.md:260-266`). | `subtype: SusceptibilityAssessment`, subtype key `uncertainty: "one class either way"`, plus `epistemic: {status: inferred, uncertainty: …}`. A link to an `UncertaintyAssessment` has no predicate (open). |
 | `epistemic.confidence` | **A non-probability confidence.** "Confidence should not be treated as a universal probability." (`Temporal-and-Epistemic-Ontology.md:260`). | `{value: 4, scale: "1_to_5_ordinal", method: expert_assessment}`: **valid**; `scale` carries the meaning. |
 | Minimum, record pointers | **A Source with no record** (`Core-Ontology-Specification.md:285`). | `type: Source`, all three lists empty: **valid**. A non-Source with all three empty: **rejected**. `record_ids` naming a record whose `object_id` ≠ this `id`: **rejected** (`record_object_mismatch`). |
 | Sources and parents (V) | **Embedded-only lineage.** An Observation obtained directly from one Source. | `source_nodes` and `parent_nodes` both `[<Source id>]`, `record_ids: []`: **valid**. `source_nodes` only: **rejected** per object (rule Z). |
 | AD7 | **An Observation transformed by tool X v1.2.** | A record with `source.node_ids` and `parents` both `[<Source id>]` and `transformation.software: X`, `software_version: "1.2"`: **valid**. Embedded-only: **rejected**. |
 | Sources and parents (P) | **A susceptibility assessment derived from a lake growth feature** (E `:141-147`). | Only `source_nodes: [<Source id>]`: **rejected** per object (rule Z). Naming the wrong parent: audit (T). A record with the feature in `parents`: **valid**. |
 | Record parents (R) | **A review-only record** for a non-Source object. | `parents: []`: **rejected** (`prov:282-300`). `parents: [<its Source id>]`: **valid**. |
-| URIs (U) | **A satellite scene fetched from a URL** (`Asset` URI: `Core-Ontology-Specification.md:305`). | `{type: DataAsset, uri: <url>, hash: <sha256>, provenance: {source_nodes: [<Source id>], parent_nodes: [<Source id>]}}`, and an Observation with `source_nodes` and `parent_nodes` both `[<DataAsset id>]`: **valid**. The URL is on the `DataAsset` only. |
+| URIs (U, AB; illustrative) | **A satellite scene fetched from a URL** (`Asset` URI: `Core-Ontology-Specification.md:305`). | `{type: DataAsset, uri: <url>, hash: <sha256>, provenance: {source_nodes: [<Source id>], parent_nodes: [<Source id>]}}`, and an Observation with `source_nodes` and `parent_nodes` both `[<DataAsset id>]`: **valid**. The URL is on the `DataAsset` only. |
 | URIs (U, X) | **A URI-only record.** A lake area observation whose parent is a lake polygon (E `:143-144`); the scene URL has no node (ADR-0011 `:51-53`). | Record with `source.uris: [<url>]`, `parents: [<lake polygon id>]`, `integrity.content_sha256`: **valid**. No hash: **rejected** (`prov:308`). |
 | URIs (X) | **Mixed source.** A record with `source.node_ids: [<DataAsset id>]` and `source.uris: [<url>]`. | No `content_sha256`: **valid** (`source.node_ids` is non-empty, `prov:308`). |
-| Graph (W) | **A lineage cycle.** Two Observations naming each other in `parent_nodes`. | Each passes per-object validation; the graph check **rejects** both (`lineage_cycle`). |
-| Graph (W) | **An unrooted chain.** An Assessment whose parent Claim has no further lineage. | Never reaches a Source: graph check **rejects** it (`lineage_unrooted`); the Claim also fails rule Z. Likewise a chain ending at a parentless `DataAsset`. |
+| Graph (W, AA) | **A lineage cycle.** Two Observations naming each other in `parent_nodes`; or A's record has `parents: [B]` and B has `parent_nodes: [A]`. | Each object passes per-object validation; the graph check **rejects** both cases (`lineage_cycle`). |
+| Graph (W) | **An unrooted chain.** An Assessment whose parent Claim (or `DataAsset`) has no further lineage. | **Rejected** (`lineage_unrooted`); the parentless node also fails rule Z. |
+| Graph (AA) | **A mixed branch.** An Observation with `parent_nodes: [<Source id>, <Claim id>]`, the Claim parentless. | One branch roots at a Source, one does not: **rejected** (`lineage_unrooted`). |
 | Boundary (T) | **An Assessment naming a real but unrelated parent.** | **Passes structural validation**: a documented limitation, not a passing test. |
-| `licensing` | **A copyrighted paper.** E `:241-263` stores "licence where known" (`:252`); no full-PDF redistribution unless permitted. | A Source with `licensing.licence: reference_only` (`:267-280`), `redistribution` not permitted. Unknown: `licence: unknown`, handled conservatively (`:280`). |
+| `licensing` | **A copyrighted paper** (E `:241-263`, "licence where known", `:252`). | A Source with `licence: reference_only` (`:267-280`), `redistribution` not permitted. Unknown: `licence: unknown`, conservative (`:280`). |
 | `licensing` vs record licensing | **A licence changed after acquisition.** *Constructed* (not narrated by the PRD) from `:252`, `:280`, to exercise Decision 4. | The Source's `licensing.licence` is `open_redistribution`; its record's stays `restricted`. Both hold. |
 | Relationship entry | **A lake fed by a glacier.** `Cryosphere-Ontology.md:197`; `fed_by` is registered (registry `:211`). | `{predicate: fed_by, target: <Glacier id>, confidence: 0.9, status: accepted, source_nodes: [<Source id>], valid_time: {from: …}}`. Evidence beyond `source_nodes` is open (D19). |
 | `spatial` | **`GlacialLake` identity attributes** (`Cryosphere-Ontology.md:166-177`). | `geometry_ref`, `centroid`, `elevation_m`, `basin_ids`, `administrative_units`. |
 
-The example's `uri` and `hash` keys render the PRD's attributes; the `DataAsset` schema
-is not ruled here.
+The `DataAsset` example is illustrative: `uri` and `hash` stand in until its subtype
+contract defines them (AB).
 
 ### Approver decisions recorded, 2026-12-06
 
@@ -136,7 +139,7 @@ is not ruled here.
 | AD4 | Keep every OKF `spatial` key and `epistemic.uncertainty`, all optional. |
 | AD5 | **ADR-0015 is signed as is.** |
 | AD6 | `epistemic.confidence` is an optional `{value, scale, method}`; `scale` is free text. |
-| AD7 | The embedded pointer is only for plain "derived from these nodes" lineage. FP4's shape is unchanged. |
+| AD7 | Embedded lineage is plain derivation only; anything more needs a record. |
 
 Controller rulings P and R–Z are recorded in Decision 3. Ruling S (a Source object's
 `uris`) is replaced by U: the PRD gives `Source` no URI attribute.
@@ -260,7 +263,9 @@ provenance:
   content_sha256:
 ```
 
-**A8.** CO hierarchy. In old `:95-98`, the `QualityObject` branch read:
+**A8.** CO hierarchy (`Asset` → `DataAsset`, controller ruling AC: registry `:88`, old `:86`,
+"`Asset` … SHOULD NOT be used as a competing schema type"). Old `:78` read
+`│   ├── Asset`; old `:95-98`, the `QualityObject` branch, read:
 
 ```text
 └── QualityObject
@@ -285,7 +290,7 @@ CRICObject
 │   ├── Source
 │   ├── Dataset
 │   ├── DatasetVersion
-│   ├── Asset
+│   ├── DataAsset
 │   └── Licence
 ├── ComputationalObject
 │   ├── Workflow
@@ -312,7 +317,29 @@ CRICObject
 > Freeze Point 4 (`decisions/0011-freeze-point-4-provenance-model.md`). See
 > `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`.
 
-**A9.** CO `CRICObject`. Old `:103-119` ended at "- `tags`.". New `:122-127` adds:
+**A9.** CO `CRICObject`. Old `:103-119`, complete:
+
+```markdown
+# `CRICObject`
+
+Every canonical CRIC object inherits:
+
+- `id`;
+- `type`;
+- `subtype`;
+- `title`;
+- `aliases`;
+- `schema_version`;
+- `ontology_version`;
+- `knowledge_state`;
+- `temporal`;
+- `provenance`;
+- `licensing`;
+- `relationships`;
+- `tags`.
+```
+
+New `:104-127`, complete: `:104-120` are the old lines above, verbatim; then `:122-127`:
 
 > It may also carry two optional blocks:
 >
@@ -365,24 +392,19 @@ CO old `:372` `Captures lineage.` → new `:380`:
   with Freeze Point 4 (ADR-0011, Consequence 1).
 - Tasks 9–10 implement Decisions 1–3, including `lineage_cycle` and `lineage_unrooted`,
   which the plan's `check_graph` kinds do not yet list. D10 and D25 close; D36 opens.
-- **Stale PRD line citations**, not edited here: `src/cric_core/{relationships,
-  knowledge_state,provenance}/__init__.py`, `tests/relationships/test_direction_representation.py`,
-  `tests/provenance/test_immutability.py`, `docs/OPEN_QUESTIONS.md`,
-  `docs/PROJECT_FACTS.md` (e.g. E `:107` is now `:109`, `:265-275` now `:267-277`).
+- **Stale PRD line citations** in `src/cric_core/`, `tests/`, `docs/OPEN_QUESTIONS.md`
+  and `docs/PROJECT_FACTS.md` use pre-0019 numbers (E `:107` → `:109`, `:265-275` →
+  `:267-277`); not edited here.
 - **Left open, not ruled:** acceptance and rejection times where no review decision
   exists; the predicate linking an
   `Assessment` to an `UncertaintyAssessment`; nullability of inner keys; a closed
   vocabulary for `confidence.scale`; relationship-entry `confidence` stays a scalar (OKF
-  `:229`); `ProvenanceRecord` files carry no `schema_version`; the `DataAsset` subtype
-  schema (key spellings and shapes for URI and hash); record corrections (D36).
+  `:229`); `ProvenanceRecord` files carry no `schema_version`; `DataAsset`'s key
+  spellings and shapes for URI and hash (AB); record corrections (D36).
 
 ## Evidence
 
-- The remedy design, "PR 2: D10 ruling"; AD1–AD7, 2026-12-06.
-- R `:47`, `:80`, `:84`, `:88`, `:118-128`, `:134-143`, `:158`, `:164-181`, `:211`.
-- `CRIC-PRD-MASTER.md:16`. CO `:54-58`, `:64-127`, `:175-185`, `:260-266`, `:285`, `:299-306`, `:380`.
-- O `:50-129`, `:225-235`, `:298-300`, `:425`.
-- E `:36`, `:62`, `:97-103`, `:114`, `:137-147`, `:241-263`, `:267-280`.
-- `Cryosphere-Ontology.md:158`, `:166-177`, `:191-197`; `Temporal-and-Epistemic-Ontology.md:260-271`, `:278`.
-- `src/cric_core/provenance/__init__.py:282-300`, `:302-314`; the remedy plan `:590-593`.
-- ADR-0007, ADR-0010, ADR-0011 (`:48-61`), ADR-0012, ADR-0015, ADR-0016, ADR-0018.
+Every PRD citation is inline, with its line numbers. Other sources: the remedy design,
+"PR 2: D10 ruling" (AD1–AD7, 2026-12-06); `src/cric_core/provenance/__init__.py:282-314`;
+the remedy plan `:590-593`; ADR-0007, ADR-0010, ADR-0011 (`:48-61`), ADR-0012, ADR-0015,
+ADR-0016, ADR-0018.

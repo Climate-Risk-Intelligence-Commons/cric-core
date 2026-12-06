@@ -75,7 +75,7 @@ CRICObject
 │   ├── Source
 │   ├── Dataset
 │   ├── DatasetVersion
-│   ├── Asset
+│   ├── DataAsset
 │   └── Licence
 ├── ComputationalObject
 │   ├── Workflow
