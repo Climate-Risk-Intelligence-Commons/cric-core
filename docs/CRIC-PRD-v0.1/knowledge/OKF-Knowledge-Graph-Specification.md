@@ -89,20 +89,27 @@ temporal:
     updated_at:
     superseded_at:
 
-spatial:
+spatial:  # optional block; every key optional
+  geometry:
+  geometry_ref:
   centroid:
   bbox:
   crs: "EPSG:4326"
-  geometry_ref:
+  elevation_m:
+  administrative_units: []
+  basin_ids: []
 
-epistemic:
+epistemic:  # optional block; no default: an absent epistemic block is not `unknown`
   status: observed
   confidence:
-  confidence_method:
+    value:
+    scale:
+    method:
+  uncertainty:
   completeness:
 
 provenance:
-  record_ids: []
+  record_ids: ["CRIC:core:provenance_record:..."]
   source_nodes: []
   parent_nodes: []
   content_sha256:

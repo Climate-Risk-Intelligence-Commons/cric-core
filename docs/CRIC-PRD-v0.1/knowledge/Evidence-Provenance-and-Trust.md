@@ -100,6 +100,8 @@ licensing:
   derivative_use:
 ```
 
+`licensing` here is the licence at acquisition: the terms under which this copy was acquired. The object's current licence is `CRICObject.licensing` (`decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`).
+
 ---
 
 # Immutable Lineage

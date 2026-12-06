@@ -8,29 +8,20 @@
 ## Context
 
 Freeze Point 2's subject had three disagreeing declarations (`docs/OPEN_QUESTIONS.md`
-D10):
-
-- `CRICObject`, 13 fields: `Core-Ontology-Specification.md:104-120` (before this ADR,
-  `:103-119`);
-- the OKF Universal Frontmatter, 16 top-level keys:
-  `OKF-Knowledge-Graph-Specification.md:50-131` (before this ADR);
-- a 6-field `OKF-01` list produced by planning tooling, with one invented field
-  (`source_type`) and two real fields renamed or moved (D10).
-
-The frontmatter also embedded a nine-field `provenance` block that overlaps the
-standalone `ProvenanceRecord` ratified as Freeze Point 4 (ADR-0011, which excluded this
-question on purpose). D25 asked whether `licensing` on `CRICObject` and on
-`ProvenanceRecord` are the same field.
+D10): `CRICObject` (13 fields, `Core-Ontology-Specification.md:103-119` before this
+ADR), the OKF Universal Frontmatter (16 top-level keys,
+`OKF-Knowledge-Graph-Specification.md:50-131` before this ADR), and a 6-field `OKF-01`
+list produced by planning tooling. The frontmatter also embedded a nine-field
+`provenance` block that overlaps the standalone `ProvenanceRecord` (Freeze Point 4,
+ADR-0011, which excluded this question on purpose). D25 asked whether `licensing` on
+`CRICObject` and on `ProvenanceRecord` are the same field.
 
 The Core Maintainer decided the approach on 2026-12-06
 (`docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, "PR 2: D10 ruling"):
-
-1. a layered ruling;
-2. `ProvenanceRecord` stays standalone;
-3. the provenance pointer is required on every `CRICObject` except `type: Source`;
-4. inner block shapes are ruled by precedence (`AGENTS.md` §3), block by block.
-
-This ADR writes those decisions up. It does not re-decide them.
+a layered ruling; `ProvenanceRecord` stays standalone; non-Source objects must carry
+lineage; inner block shapes are ruled by precedence (`AGENTS.md` §3), block by block.
+After the first adversarial review, the approver decided six further points on
+2026-12-06 (AD1–AD6 below). This ADR records those decisions; it does not re-decide them.
 
 ## Decision
 
@@ -38,38 +29,50 @@ This ADR writes those decisions up. It does not re-decide them.
 
 | Block | Fields | Precedence basis |
 |---|---|---|
-| `CRICObject` | `id, type, subtype, title, aliases, schema_version, ontology_version, knowledge_state, temporal, provenance, licensing, relationships, tags`, plus optional `spatial`, `epistemic` | Core Ontology `:106-120` (the type contract). The registry names no field list. |
-| `knowledge_state` | `status, origin, verification{method, verified_by, verified_at}` | **Registry §4** (`CRIC-Schema-and-Vocabulary-Registry.md:116-124`) outranks the OKF spec. Values are Freeze Point 6 (ADR-0007), matching `src/cric_core/knowledge_state/`. |
-| `temporal` | registry §7 block, unchanged | **Registry §7** (`:162-179`). Freeze Point 3 (ADR-0012, ADR-0016). Not re-ruled here. |
-| `provenance` (pointer) | `record_ids, source_nodes, parent_nodes, content_sha256` | Approver's decision. Full lineage lives only in `ProvenanceRecord` (ADR-0011). The registry is silent. |
-| `licensing` (object) | `licence, licence_uri, attribution, redistribution, derivative_use, notes` | OKF spec. The registry is silent. |
-| relationship entry | `predicate, target, confidence, status, source_nodes, valid_time` | OKF §Relationship Grammar (`:218-228`). Predicates are Freeze Point 5 (ADR-0010, registry §8). `evidence` stays open under D19. |
-| `spatial` (optional) | `centroid, bbox, crs` (default `EPSG:4326`), `geometry_ref` | OKF spec, narrowed. The registry is silent. Minimal typed block, with no calculation rules. |
-| `epistemic` (optional) | `status`, `confidence`, `confidence_method`, `completeness` | **Registry §5** (`:132-141`) governs `status`. The other keys come from the OKF spec and are optional. |
-| OKF file | `CRICObject` files: the fields above plus `okf_version`. `ProvenanceRecord` files: the record's own fields plus `okf_version`. | `okf_version` is a file-format field, not an object field. |
+| `CRICObject` | `id, type, subtype, title, aliases, schema_version, ontology_version, knowledge_state, temporal, provenance, licensing, relationships, tags`, plus optional `spatial`, `epistemic` | Core Ontology `:106-120`. The registry names no field list. |
+| `knowledge_state` | `status, origin, verification{method, verified_by, verified_at}` | **Registry §4** (`CRIC-Schema-and-Vocabulary-Registry.md:118-126`) outranks the OKF spec. Values: Freeze Point 6 (ADR-0007). |
+| `temporal` | registry §7 block, unchanged | **Registry §7** (`:164-181`). Freeze Point 3 (ADR-0012, ADR-0016). Not re-ruled. |
+| `provenance` | `record_ids, source_nodes, parent_nodes, content_sha256` | Approver's decision (Decision 3). The registry is silent. |
+| `licensing` | `licence, licence_uri, attribution, redistribution, derivative_use, notes` | OKF spec. The registry is silent. |
+| relationship entry | `predicate, target, confidence, status, source_nodes, valid_time` | OKF §Relationship Grammar (`:225-235`). Predicates: Freeze Point 5 (ADR-0010). `evidence` stays open (D19). |
+| `spatial` (optional; every key optional) | `geometry` (inline GeoJSON object, ADR-0015), `geometry_ref, centroid, bbox, crs` (default `EPSG:4326`), `elevation_m, administrative_units, basin_ids` | OKF spec. ADR-0015 for the encoding and the CRS. Approver's decision AD4. |
+| `epistemic` (optional) | `status`; optional `confidence{value, scale, method}`, `uncertainty`, `completeness` | **Registry §5** (`:134-143`) governs `status`. `confidence` follows `Temporal-and-Epistemic-Ontology.md:266-271` (AD6); `scale` is free text for now. The rest: OKF spec. No default: an absent block is not `unknown`. |
+| OKF file | `CRICObject` files: the fields above plus `okf_version`. `ProvenanceRecord` files: the record's own fields plus `okf_version`. | `okf_version` is a file-format field. |
 
 Where the registry speaks (`knowledge_state`, `epistemic.status`, `temporal`), it wins.
 Elsewhere, the OKF spec governs, as amended below.
 
-**2. `ProvenanceRecord` stays standalone. It is not a `CRICObject`.** Freeze Point 4 is
-untouched. The Core Ontology hierarchy no longer places it under `QualityObject`.
+**Serialisation.** Subtype attributes (such as `Observation.uncertainty`) are serialised
+as additional top-level frontmatter keys. A subtype may not redefine a base key.
+Unknown keys are rejected.
 
-Registry §3 lists `ProvenanceRecord` among "Canonical core types" (`:47`, `:80`), but
-it does not place any core type under a particular root. So this amendment does not
-contradict the registry.
+**2. `ProvenanceRecord` is a canonical core type but not a `CRICObject` (AD1).** It does
+not inherit the base fields. The registry §3 and the Core Ontology hierarchy are both
+amended to say so (A1, A8).
 
-**3. The pointer must name at least one `ProvenanceRecord`, except on `type: Source`,
-which may name none.** Lineage starts at a Source, which mirrors Freeze Point 4's
-Source exemption (ADR-0011; `src/cric_core/provenance/`).
+**3. Lineage rule (AD2).** The `provenance` block is Freeze Point 4's embedded form of
+lineage.
 
-`source_nodes`, `parent_nodes` and `content_sha256` are traversal and integrity
-summaries. The record is the lineage of record.
+- Every `CRICObject` except `type: Source` must carry lineage: at least one of
+  `record_ids`, `source_nodes` and `parent_nodes` is non-empty.
+- A standalone `ProvenanceRecord` is required when ADR-0011 Decision 1's promotion
+  conditions are met (`Core-Ontology-Specification.md:54-58`).
+- Every id in `record_ids` must name an existing `ProvenanceRecord` whose `object_id`
+  equals this object's `id` (`Evidence-Provenance-and-Trust.md:36`, `:62`).
 
-**4. D25 is answered.** These are two distinct fields:
+**Freeze Point 4 is untouched.** Provenance that is not promoted stays embedded.
+Promotion is still decided by ADR-0011 Decision 1. The record's shape, "significant"
+(a non-empty `parents` list) and the source-hash rule are unchanged. This rule only
+says where the embedded form lives and how it points at promoted records.
 
-- `CRICObject.licensing` (six keys) is the object's licence;
-- `ProvenanceRecord.licensing` (three keys, `Evidence-Provenance-and-Trust.md:97-100`)
-  is the licence *at acquisition*.
+**The Source exemption is FP2's own.** FP4 exempts a Source's *record* from needing
+`parents`. FP2 exempts a Source *object* from needing any lineage at all, because
+lineage starts there.
+
+**4. D25 is answered (approver's decision, approved design 2026-12-06).**
+`CRICObject.licensing` (six keys) is the object's current licence.
+`ProvenanceRecord.licensing` (three keys) is the licence *at acquisition*.
+`Evidence-Provenance-and-Trust.md` is amended to say so (A10).
 
 **5. One version field name: `schema_version`.** The OKF spec's `cric_schema_version`
 is renamed.
@@ -80,49 +83,59 @@ is renamed.
 
 | Removed | Where it goes now |
 |---|---|
-| `knowledge_state.accepted_at`, `rejected_at`, `superseded_at` | `verification.verified_at`; `temporal.system_time.superseded_at` (registry `:178`); `ReviewDecision` nodes (Freeze Point 7) |
-| `provenance.source_uris`, `transformations`, `software`, `software_version`, `agent_run_id`, `human_review_ids` | `ProvenanceRecord` (`source.uris`, `transformation`, `agent`, `human_reviews`) |
-| `spatial.geometry` (inline) | `spatial.geometry_ref` |
-| `spatial.elevation_m`, `administrative_units`, `basin_ids` | domain subtype attributes, as `GlacialLake` already lists them (`Cryosphere-Ontology.md:166-177`), or `located_in` relationships |
-| `epistemic.uncertainty` | `Observation.uncertainty` (`Core-Ontology-Specification.md:185`) or an `UncertaintyAssessment` node (`:386-388`) |
+| `knowledge_state.accepted_at`, `rejected_at`, `superseded_at` | `temporal.system_time.superseded_at` (registry `:180`). Acceptance and rejection times can be recovered from `ReviewDecision` nodes (Freeze Point 7) or knowledge-state history where those exist; otherwise they are an open item. `verification.verified_at` is **not** an acceptance time. |
+| `provenance.source_uris`, `transformations`, `software`, `software_version`, `agent_run_id`, `human_review_ids` | the promoted `ProvenanceRecord` (`source.uris`, `transformation`, `agent`, `human_reviews`) |
 
 **Scope.** This applies to every `CRICObject` subtype across all five roots. It does not
-apply to `ProvenanceRecord`. Domain repositories may add fields to subtypes. They may not
-add, remove or redefine base fields.
+apply to `ProvenanceRecord`.
+
+**Record corrections are not representable yet (AD3).**
+`Evidence-Provenance-and-Trust.md:114` links a corrected record with `supersedes`, but
+the record has no relationship field. This gap belongs to Freeze Point 4, not FP2. It is
+open as D36.
 
 **Reversal** of this Freeze Point, once accepted, requires a formal migration and Core
-Maintainer sign-off. Routine amendment is not enough.
+Maintainer sign-off.
 
 ### Negative tests (`AGENTS.md` §7)
 
-Each closed set is checked against a case the PRD documents.
-
-| Closed set | PRD-documented case | How it is represented |
+| Closed set | PRD-documented case | Representation / outcome |
 |---|---|---|
-| `epistemic.status` (registry §5), `knowledge_state` shape | **An `unknown` lake classification.** `Cryosphere-Ontology.md:191` lists `unknown`; `:193` says "Classification must permit multiple claims if sources disagree." | A `Claim` with `epistemic.status: unknown` (registry `:140`) and `knowledge_state.status: accepted`. These are separate axes (registry `:126`). Nothing coerces `unknown` to a negative (registry `:156`). Dropping `accepted_at` loses nothing: `verification.verified_at` records when it was accepted. |
-| Pointer requiredness | **A Source with no record.** "A Source node may exist even when the underlying protected source document cannot be redistributed." (`Core-Ontology-Specification.md:285`) | `type: Source` with `provenance.record_ids: []` is valid. `licensing.redistribution` records the restriction. |
-| Base field set | **An Observation with measurement uncertainty.** "Lake area was measured as 1.42 km² from Sentinel-2 on a specific date" (`OKF-Knowledge-Graph-Specification.md:291`) must become a node "because the measurement has independent provenance, time, method and uncertainty" (`:293`). | Observation's own attributes `method` and `uncertainty` (`Core-Ontology-Specification.md:175-185`; "Every observation must state method and uncertainty where available", `Cryosphere-Ontology.md:158`). `epistemic.confidence_method` may name `measurement uncertainty` (`Temporal-and-Epistemic-Ontology.md:278`). A pointer to its ProvenanceRecord is required. |
-| `spatial` | **A `GlacialLake`'s identity attributes:** geometry reference, centroid, elevation, basin, country (`Cryosphere-Ontology.md:166-177`). | `geometry_ref` and `centroid` are in the base. The rest are `GlacialLake` attributes. |
+| Base field set, serialisation | **An `unknown` lake classification.** `Cryosphere-Ontology.md:191` lists `unknown`. `:193`: "Classification must permit multiple claims if sources disagree." | A `GlacialLake` subtype key holds `unknown` as a classification value. It is not `epistemic.status`, so open D13 does not affect it. Disagreement becomes two `Claim`s about the same lake, e.g. `moraine_dammed` and `ice_dammed`, each with its own lineage. Both are valid (OKF `:425`). Nothing coerces `unknown` to a negative (registry `:158`). |
+| Base field set, `epistemic` | **An Observation with measurement uncertainty.** OKF `:298-300` (the lake-area example) and `Cryosphere-Ontology.md:158`. | Subtype keys `method` and `uncertainty` (`Core-Ontology-Specification.md:175-185`). `epistemic.confidence.method` may be `measurement uncertainty` (`Temporal-and-Epistemic-Ontology.md:278`). |
+| Base field set | **An Assessment's uncertainty.** "An assessment must identify: … uncertainty" (`Core-Ontology-Specification.md:260-266`). | An `uncertainty` subtype key or `epistemic.uncertainty`. A separate `UncertaintyAssessment` linked by a relationship. |
+| Lineage rule | **A Source with no record.** `Core-Ontology-Specification.md:285`. | `type: Source` with all three lineage lists empty: **valid**. |
+| Lineage rule | **Embedded-only lineage.** An Observation citing one Source, not promoted. | `source_nodes: [<Source id>]`, `record_ids: []`: **valid**. |
+| Lineage rule | **A pointer naming an unrelated record.** | `record_ids` names a record whose `object_id` ≠ this `id`: **rejected**. A non-Source object with all three lists empty: **rejected**. |
+| `licensing` | **A copyrighted paper.** `Evidence-Provenance-and-Trust.md:241-263` stores "licence where known" (`:252`) and forbids redistributing the full PDF unless permitted. | A Source with `licensing.licence: reference_only` (`:267-280`) and `redistribution` stating not permitted. When the licence is unknown, `licence: unknown` is handled conservatively (`:280`). |
+| `licensing` vs record licensing | **A licence that changed after acquisition** (built from `:252` and `:280`). | The Source's `licensing.licence` is `open_redistribution` now. Its `ProvenanceRecord.licensing.licence` stays `restricted`, as at acquisition. Both hold, and neither overwrites the other. |
+| Relationship entry | **A lake fed by a glacier.** `Cryosphere-Ontology.md:197`; `fed_by` is registered (registry `:211`). | `{predicate: fed_by, target: <Glacier id>, confidence: 0.9, status: accepted, source_nodes: [<Source id>], valid_time: {from: …}}`. Evidence beyond `source_nodes` is open (D19). |
+| `spatial` | **`GlacialLake` identity attributes** (`Cryosphere-Ontology.md:166-177`). | `geometry_ref`, `centroid`, `elevation_m`, `basin_ids`, `administrative_units`. |
 
-### Approver decision needed: ADR-0015 (spatial)
+### Approver decisions recorded, 2026-12-06
 
-ADR-0015 was ruled under blanket approval and never signed by the approver. This ADR
-adopts its canonical CRS (`EPSG:4326`) as the `spatial.crs` default. It also removes
-inline `spatial.geometry`, which ADR-0015 Decision 1 cites (old OKF `:92-93`) as
-support for its inline-versus-referenced split.
-
-**Question to the approver:** do you sign ADR-0015 as it stands, sign it with Decision
-1's inline-geometry support withdrawn, or overrule it (and if so, what is the
-`spatial.crs` default)?
-
-**Answer:**
+| # | Decision |
+|---|---|
+| AD1 | Amend registry §3: `ProvenanceRecord` is a canonical core type, not a `CRICObject` descendant. |
+| AD2 | The lineage rule in Decision 3 replaces "every non-Source object points to at least one record". |
+| AD3 | Record corrections (`supersedes`) are an open FP4 item (D36). They are not FP2's. |
+| AD4 | Keep every OKF `spatial` key and `epistemic.uncertainty`, all optional. |
+| AD5 | **ADR-0015 is signed as is.** Its Status and Approver lines are updated. The `spatial.crs` default `EPSG:4326` and the inline `geometry` follow it. |
+| AD6 | `epistemic.confidence` is an optional `{value, scale, method}` object. `scale` is free text for now. |
 
 ## PRD amendments (ADR-0018)
 
-`OKF` = `docs/CRIC-PRD-v0.1/knowledge/OKF-Knowledge-Graph-Specification.md`;
-`CO` = `docs/CRIC-PRD-v0.1/knowledge/Core-Ontology-Specification.md`.
+`R` = `docs/CRIC-PRD-v0.1/CRIC-Schema-and-Vocabulary-Registry.md`; `O` =
+`…/knowledge/OKF-Knowledge-Graph-Specification.md`; `CO` =
+`…/knowledge/Core-Ontology-Specification.md`; `E` =
+`…/knowledge/Evidence-Provenance-and-Trust.md`. Old line numbers are from `a3a819a`.
 
-**A1.** OKF old `:52`: `Reference base structure:` → new `:52`:
+**A1.** R: a line is inserted after old `:82` `- UncertaintyAssessment`. New `:84`:
+
+> `ProvenanceRecord` is a canonical core type but not a `CRICObject` descendant: it is a
+> standalone lineage node (`decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`).
+
+**A2.** O old `:52` `Reference base structure:` → new `:52`:
 
 > Reference base structure. Universal Frontmatter is the OKF file serialisation of a
 > `CRICObject` (see `Core-Ontology-Specification.md`): the `CRICObject` fields plus the
@@ -131,39 +144,41 @@ support for its inline-versus-referenced split.
 > (`Evidence-Provenance-and-Trust.md`) plus `okf_version`. Ruled in
 > `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`.
 
-**A2.** OKF old `:57` `cric_schema_version: "0.1"` → new `:57` `schema_version: "0.1"`.
+**A3.** O old `:57` `cric_schema_version: "0.1"` → new `:57` `schema_version: "0.1"`.
 
-**A3–A6.** The frontmatter blocks, old → new:
+**A4–A7.** O frontmatter blocks, old → new:
 
 ```yaml
-# old OKF :70-72                # new OKF :70-73
-  accepted_at:                    verification:
-  rejected_at:                      method:
-  superseded_at:                    verified_by:
-                                    verified_at:
-# old OKF :91-99                # new OKF :92-96
-spatial:                        spatial:
-  geometry:                       centroid:
-  geometry_ref:                   bbox:
-  centroid:                       crs: "EPSG:4326"
-  bbox:                           geometry_ref:
-  crs:
-  elevation_m:
-  administrative_units: []
-  basin_ids: []
-# old OKF :101-106              # new OKF :98-102
-epistemic:                      epistemic:
-  status: observed                status: observed
-  confidence:                     confidence:
-  confidence_method:              confidence_method:
-  uncertainty:                    completeness:
-  completeness:
-# old OKF :108-117              # new OKF :104-108
-provenance:                     provenance:
-  source_nodes: []                record_ids: []
-  source_uris: []                 source_nodes: []
-  parent_nodes: []                parent_nodes: []
-  transformations: []             content_sha256:
+# old O :70-72                 # new O :70-73
+  accepted_at:                   verification:
+  rejected_at:                     method:
+  superseded_at:                   verified_by:
+                                   verified_at:
+# old O :91-99                 # new O :92-100
+spatial:                       spatial:  # optional block; every key optional
+  geometry:                      geometry:
+  geometry_ref:                  geometry_ref:
+  centroid:                      centroid:
+  bbox:                          bbox:
+  crs:                           crs: "EPSG:4326"
+  elevation_m:                   elevation_m:
+  administrative_units: []       administrative_units: []
+  basin_ids: []                  basin_ids: []
+# old O :101-106               # new O :102-109
+epistemic:                     epistemic:  # optional block; no default: an absent epistemic block is not `unknown`
+  status: observed               status: observed
+  confidence:                    confidence:
+  confidence_method:               value:
+  uncertainty:                     scale:
+  completeness:                    method:
+                                 uncertainty:
+                                 completeness:
+# old O :108-117               # new O :111-115
+provenance:                    provenance:
+  source_nodes: []               record_ids: ["CRIC:core:provenance_record:..."]
+  source_uris: []                source_nodes: []
+  parent_nodes: []               parent_nodes: []
+  transformations: []            content_sha256:
   software:
   software_version:
   agent_run_id:
@@ -171,7 +186,7 @@ provenance:                     provenance:
   content_sha256:
 ```
 
-**A7.** The CO hierarchy. Old `:95-98`:
+**A8.** CO hierarchy. In old `:95-98`, the `QualityObject` branch read:
 
 ```text
 └── QualityObject
@@ -180,73 +195,120 @@ provenance:                     provenance:
     └── UncertaintyAssessment
 ```
 
-New `:95-100`. The `├── ProvenanceRecord` line is removed, and a note is added after
-the tree:
+New `:64-100`, complete:
+
+```text
+CRICObject
+├── KnowledgeObject
+│   ├── Entity
+│   ├── Event
+│   ├── Observation
+│   ├── StateSnapshot
+│   ├── Claim
+│   ├── Evidence
+│   └── Assessment
+├── ResourceObject
+│   ├── Source
+│   ├── Dataset
+│   ├── DatasetVersion
+│   ├── Asset
+│   └── Licence
+├── ComputationalObject
+│   ├── Workflow
+│   ├── Agent
+│   ├── AgentRun
+│   ├── Toolset
+│   ├── Model
+│   ├── ModelRun
+│   ├── TrainingSample
+│   ├── Label
+│   └── Prediction
+├── GovernanceObject
+│   ├── ReviewRequest
+│   ├── ReviewDecision
+│   ├── OntologyProposal
+│   └── MigrationRecord
+└── QualityObject
+    ├── QualityAssessment
+    └── UncertaintyAssessment
+```
 
 > `ProvenanceRecord` is not in this hierarchy. It is a standalone lineage node, not a
 > `CRICObject`: it does not inherit the `CRICObject` fields, and its shape is ruled by
 > Freeze Point 4 (`decisions/0011-freeze-point-4-provenance-model.md`). See
 > `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`.
 
-**A8.** The CO `CRICObject` section. Old `:103-119` ended at "`tags`." New `:122-127`
-adds:
+**A9.** CO `CRICObject`. Old `:103-119` ended at "- `tags`.". New `:122-127` adds:
 
 > It may also carry two optional blocks:
 >
 > - `spatial`;
 > - `epistemic`.
 >
-> `provenance` is a pointer to one or more standalone `ProvenanceRecord`s, which hold
-> the full lineage. It must name at least one `ProvenanceRecord` on every `CRICObject`
-> except one whose `type` is `Source`, which may name none because lineage starts there.
-> The shape of each block is ruled in
+> `provenance` is the object's embedded lineage: `record_ids`, `source_nodes`,
+> `parent_nodes` and `content_sha256`. Every `CRICObject` except one whose `type` is
+> `Source` must carry lineage, meaning at least one of `record_ids`, `source_nodes` and
+> `parent_nodes` is non-empty. A standalone `ProvenanceRecord` is required when the
+> provenance meets the field-versus-node conditions in "Fields and Nodes Serve Different
+> Purposes" above (Freeze Point 4, `decisions/0011-freeze-point-4-provenance-model.md`).
+> Every id in `record_ids` must name an existing `ProvenanceRecord` whose `object_id` is
+> this object's `id`. A `Source` may carry no lineage, because lineage starts there. The
+> shape of each block is ruled in
 > `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`; the OKF file form is
 > the Universal Frontmatter in `OKF-Knowledge-Graph-Specification.md`.
 
-**A9.** CO old `:372` `Captures lineage.` → new `:380`:
+CO old `:372` `Captures lineage.` → new `:380`:
 
 > Captures lineage. Listed here for reference only: it is a standalone lineage node,
 > not a `CRICObject` and not a `QualityObject` (see Root Types).
 
+**A10.** E: a line is inserted after the reference structure (old `:97-101`, ending
+`derivative_use:` and the closing fence). New `:103`:
+
+> `licensing` here is the licence at acquisition: the terms under which this copy was
+> acquired. The object's current licence is `CRICObject.licensing`
+> (`decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`).
+
 ## Alternatives
 
-- **Universal Frontmatter as the contract (16 keys).** Rejected. The Core Ontology
-  defines the type, and the frontmatter is its serialisation. Its embedded provenance
-  duplicates Freeze Point 4.
-- **`ProvenanceRecord` as a `CRICObject`.** Rejected by the approver. A record would
-  then need a provenance pointer of its own, which is circular, and Freeze Point 4
-  would have to be reopened.
-- **Keep the nine-field embedded provenance.** Rejected. It would hold two copies of
-  the lineage that can drift apart.
-- **Pointer optional everywhere.** Rejected by the approver. It would allow objects
-  with no lineage, against Constitutional Rule 2 ("Every significant derived value must
-  be traceable to source evidence", `CRIC-PRD-MASTER.md:16`).
-- **OKF `knowledge_state` timestamps.** Rejected. Registry §4 outranks the OKF spec.
+- **Universal Frontmatter as the contract.** Rejected. The Core Ontology defines the
+  type, and the frontmatter serialises it.
+- **`ProvenanceRecord` as a `CRICObject`.** Rejected by the approver. It would need
+  provenance of its own, which is circular.
+- **A record required on every non-Source object.** Rejected (AD2). That would change
+  FP4's promotion rule.
+- **Keep the nine-field embedded provenance.** Rejected. It would hold two copies of the
+  lineage that can drift apart.
+- **Narrow `spatial` to four keys.** Rejected (AD4). The PRD would lose fields.
 
 ## Consequences
 
 - **Blast radius.** Freeze Point 2 gates phases 2, 4, 5, 6 and 9
   (`docs/CRIC-Implementation-Team/Domain-Phase-Mapping.md:75`). It also gates Phase 3,
-  which needs Freeze Points 4 and 2 together (ADR-0011, Consequence 1).
-- Tasks 9–10 implement the table in Decision 1 exactly.
-- D10 and D25 are closed in `docs/OPEN_QUESTIONS.md`.
-- **Left open (flagged, not ruled):**
+  together with Freeze Point 4 (ADR-0011, Consequence 1).
+- Tasks 9–10 implement Decisions 1–3 exactly.
+- D10 and D25 are closed. D36 is opened (AD3).
+- **Stale line citations.** PRD line citations in `src/cric_core/relationships/__init__.py`,
+  `src/cric_core/knowledge_state/__init__.py`,
+  `tests/relationships/test_direction_representation.py`, `docs/OPEN_QUESTIONS.md` and
+  `docs/PROJECT_FACTS.md` use pre-0019 line numbers. They are not edited here.
+- **Left open, not ruled:**
+  - acceptance and rejection times where no review decision exists (Decision 7);
   - nullability of individual inner keys;
-  - whether `epistemic.confidence` should carry a `scale`
-    (`Temporal-and-Epistemic-Ontology.md:266-271` shows a `{value, scale, method}`
-    example);
-  - whether a pointer's records must name this object as their `object_id`.
+  - a closed vocabulary for `confidence.scale`;
+  - relationship-entry `confidence` stays a scalar (OKF `:229`), unlike
+    `epistemic.confidence`;
+  - `ProvenanceRecord` files carry no `schema_version`;
+  - record corrections (D36).
 
 ## Evidence
 
-- `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, "PR 2: D10 ruling"
-  (the approver's decisions).
-- `CRIC-PRD-MASTER.md:16`.
-- Registry `:47`, `:80`, `:116-126`, `:132-141`, `:156`, `:162-179`.
-- `Core-Ontology-Specification.md:95-127`, `:175-185`, `:285`, `:380`, `:386-388`.
-- `OKF-Knowledge-Graph-Specification.md:50-122`, `:218-228`, `:291-293`.
-- `Evidence-Provenance-and-Trust.md:97-100`.
-- `Cryosphere-Ontology.md:158`, `:166-177`, `:191-193`.
-- `Temporal-and-Epistemic-Ontology.md:262`, `:266-271`, `:278`.
+- `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, "PR 2: D10 ruling";
+  the approver's decisions AD1–AD6, 2026-12-06.
+- R `:47`, `:80`, `:84`, `:118-128`, `:134-143`, `:158`, `:164-181`, `:211`.
+- CO `:54-58`, `:64-127`, `:175-185`, `:260-266`, `:285`, `:380`.
+- O `:50-129`, `:225-235`, `:298-300`, `:425`.
+- E `:36`, `:62`, `:97-103`, `:114`, `:241-263`, `:267-280`.
+- `Cryosphere-Ontology.md:158`, `:166-177`, `:191-197`.
+- `Temporal-and-Epistemic-Ontology.md:266-271`, `:278`.
 - ADR-0007, ADR-0010, ADR-0011, ADR-0012, ADR-0015, ADR-0016, ADR-0018.
-- `src/cric_core/knowledge_state/__init__.py`, `src/cric_core/provenance/__init__.py`.

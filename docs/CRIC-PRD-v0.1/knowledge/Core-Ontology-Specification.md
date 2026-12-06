@@ -124,7 +124,7 @@ It may also carry two optional blocks:
 - `spatial`;
 - `epistemic`.
 
-`provenance` is a pointer to one or more standalone `ProvenanceRecord`s, which hold the full lineage. It must name at least one `ProvenanceRecord` on every `CRICObject` except one whose `type` is `Source`, which may name none because lineage starts there. The shape of each block is ruled in `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`; the OKF file form is the Universal Frontmatter in `OKF-Knowledge-Graph-Specification.md`.
+`provenance` is the object's embedded lineage: `record_ids`, `source_nodes`, `parent_nodes` and `content_sha256`. Every `CRICObject` except one whose `type` is `Source` must carry lineage, meaning at least one of `record_ids`, `source_nodes` and `parent_nodes` is non-empty. A standalone `ProvenanceRecord` is required when the provenance meets the field-versus-node conditions in "Fields and Nodes Serve Different Purposes" above (Freeze Point 4, `decisions/0011-freeze-point-4-provenance-model.md`). Every id in `record_ids` must name an existing `ProvenanceRecord` whose `object_id` is this object's `id`. A `Source` may carry no lineage, because lineage starts there. The shape of each block is ruled in `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`; the OKF file form is the Universal Frontmatter in `OKF-Knowledge-Graph-Specification.md`.
 
 ---
 
