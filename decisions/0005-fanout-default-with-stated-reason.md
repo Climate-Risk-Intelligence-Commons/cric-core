@@ -1,6 +1,6 @@
 # ADR-0005: Parallelisation is the default; declining it requires a stated reason
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0017
 - **Approver:** Ashley
 - **Date:** 2026-08-29
 - **Freeze Point?** No
