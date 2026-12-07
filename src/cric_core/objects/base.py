@@ -1,0 +1,177 @@
+"""``CRICObject`` and its first subtypes (Architecture Freeze Point 2).
+
+Validates the base object contract of ADR-0019 and the ``Entity``,
+``SourceObject`` and ``Observation`` subtypes. Every model is frozen with
+``extra="forbid"``: a subtype key is an extra top-level key, and a subtype may
+not redefine a base key (ADR-0019 Decision 1).
+
+Rules enforced here:
+
+- A ``ProvenanceRecord`` is a canonical type but not a ``CRICObject``
+  (ADR-0019 Decision 2).
+- ``id`` is a canonical CRIC ID whose type segment matches ``type`` through the
+  stored type map, ``TYPE_SPECS`` (ADR-0004 decisions 5-6, ADR-0020). A domain
+  subclass adds its own types with ``type_registry.extension_type``.
+- Lineage minimum: every object except a Source names a parent, through
+  ``provenance.parent_nodes`` or ``provenance.record_ids``; ``source_nodes``
+  alone never suffices (ADR-0019 negative tests). Which nodes those IDs name,
+  and whether the chain roots at a Source, is checked on the graph, not here.
+- A Source may still carry ``parent_nodes`` and ``record_ids``: a lineage path
+  stops at the first Source, so nothing forbids it.
+- A Source has no ``uris`` or ``publisher`` key: the PRD gives ``Source``
+  neither attribute; the provider is on the ProvenanceRecord's ``source``.
+- An Observation's time is ``temporal.observation_time`` and must state
+  something: an empty block asserts nothing (ADR-0021) and is rejected.
+
+See ``decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md``,
+``decisions/0020-freeze-point-1-domain-namespaces.md`` and
+``decisions/0021-freeze-point-3-event-time-uncertainty.md``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Annotated, ClassVar, Final, Literal, Self
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    StrictStr,
+    StringConstraints,
+    model_validator,
+)
+
+from cric_core.identifiers import CricId
+from cric_core.objects.blocks import (
+    EpistemicBlock,
+    FiniteFloat,
+    KnowledgeStateBlock,
+    ObjectId,
+    ObjectLicensing,
+    ProvenancePointer,
+    RelationshipEntry,
+    SpatialBlock,
+)
+from cric_core.temporal import Temporal
+from cric_core.type_registry import CORE_TYPE_SPECS, TypeSpec, check_id_for_type
+
+_NOT_AN_OBJECT: Final = "ProvenanceRecord"
+_SOURCE: Final = "Source"
+
+NonEmptyStr = Annotated[StrictStr, StringConstraints(min_length=1)]
+
+
+class CRICObject(BaseModel):
+    """The base object contract (ADR-0019 Decision 1), fields in ADR order.
+
+    ``epistemic`` has no default block: an absent block is not ``unknown``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    TYPE_SPECS: ClassVar[Mapping[str, TypeSpec]] = CORE_TYPE_SPECS
+
+    id: ObjectId
+    type: StrictStr
+    subtype: StrictStr | None = None
+    title: StrictStr
+    aliases: tuple[StrictStr, ...] = ()
+    schema_version: StrictStr
+    ontology_version: StrictStr
+    knowledge_state: KnowledgeStateBlock
+    temporal: Temporal = Temporal()
+    provenance: ProvenancePointer
+    licensing: ObjectLicensing
+    relationships: tuple[RelationshipEntry, ...] = ()
+    tags: tuple[StrictStr, ...] = ()
+    spatial: SpatialBlock | None = None
+    epistemic: EpistemicBlock | None = None
+
+    @model_validator(mode="after")
+    def _check_type(self) -> Self:
+        if self.type == _NOT_AN_OBJECT:
+            raise ValueError(
+                "a ProvenanceRecord is not a CRICObject (ADR-0019 Decision 2)"
+            )
+        check_id_for_type(CricId.parse(self.id), self.type, type(self).TYPE_SPECS)
+        return self
+
+    @model_validator(mode="after")
+    def _lineage_minimum(self) -> Self:
+        if self.type == _SOURCE:
+            return self
+        if not (self.provenance.parent_nodes or self.provenance.record_ids):
+            raise ValueError(
+                "lineage minimum: a non-Source object needs "
+                "`provenance.parent_nodes` or `provenance.record_ids`; "
+                "`source_nodes` alone does not suffice (ADR-0019)"
+            )
+        return self
+
+
+class Entity(CRICObject):
+    """A core ``Entity``; no fields beyond the base."""
+
+
+class SourceObject(CRICObject):
+    """A core ``Source``: the base fields only, and exempt from the lineage minimum."""
+
+    type: Literal["Source"] = "Source"
+
+
+class ValueUncertainty(BaseModel):
+    """Measurement uncertainty of an Observation's value: ``lower <= upper``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    lower: FiniteFloat
+    upper: FiniteFloat
+
+    @model_validator(mode="after")
+    def _order(self) -> Self:
+        if self.lower > self.upper:
+            raise ValueError("uncertainty must satisfy lower <= upper")
+        return self
+
+
+class Observation(CRICObject):
+    """A core ``Observation`` (Core-Ontology ``:171-185``).
+
+    ``uncertainty`` is a subtype key for measurement uncertainty (ADR-0019).
+    The observation time is ``temporal.observation_time``, not a subtype key.
+    """
+
+    type: Literal["Observation"] = "Observation"
+    subject_id: ObjectId
+    variable: StrictStr
+    value: FiniteFloat
+    unit: NonEmptyStr
+    method: StrictStr | None = None
+    source: ObjectId
+    quality: StrictStr | None = None
+    uncertainty: ValueUncertainty | None = None
+
+    @model_validator(mode="after")
+    def _observation_time(self) -> Self:
+        ot = self.temporal.observation_time
+        if ot is None or (
+            ot.start is None
+            and ot.end is None
+            and ot.acquisition_time is None
+            and ot.uncertainty is None
+        ):
+            raise ValueError(
+                "`temporal.observation_time` must set start, end, "
+                "acquisition_time or uncertainty; an empty block asserts "
+                "nothing (ADR-0021)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _value_in_uncertainty(self) -> Self:
+        u = self.uncertainty
+        if u is not None and not u.lower <= self.value <= u.upper:
+            raise ValueError(
+                "value outside its uncertainty: need lower <= value <= upper"
+            )
+        return self

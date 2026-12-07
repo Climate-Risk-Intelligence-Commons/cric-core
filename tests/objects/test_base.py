@@ -1,0 +1,400 @@
+"""Tests for `cric_core.objects.base` (Freeze Point 2, ADR-0019).
+
+Covers the base field set, the lineage minimum (ADR-0019 negative tests), the
+stored type map (ADR-0004 decision 5, ADR-0020) and the Observation subtype
+(Core-Ontology `:171-185`, ADR-0021).
+"""
+
+import copy
+from typing import ClassVar
+
+import pytest
+from pydantic import ValidationError
+
+from cric_core.objects import (
+    CRICObject,
+    Entity,
+    EpistemicStatus,
+    Observation,
+    SourceObject,
+    ValueUncertainty,
+)
+from cric_core.temporal import Temporal
+from cric_core.type_registry import CORE_TYPE_SPECS, extension_type
+
+OBS_ID = "CRIC:core:observation:01HZY3K7Q8M2N4P6R8T0V2W4X8"
+RECORD_ID = "CRIC:core:provenance_record:01HZY3K7Q8M2N4P6R8T0V2W4XA"
+SOURCE_ID = "CRIC:core:source:01HZY3K7Q8M2N4P6R8T0V2W4X6"
+ENTITY_ID = "CRIC:core:entity:01HZY3K7Q8M2N4P6R8T0V2W4X4"
+CLAIM_ID = "CRIC:core:claim:01HZY3K7Q8M2N4P6R8T0V2W4X8"
+FLOOD_SOURCE_ID = "CRIC:flood:source:01HZY3K7Q8M2N4P6R8T0V2W4X6"
+LAKE_ID = "CRIC:cryosphere:glacial_lake:01HZY3K7Q8M2N4P6R8T0V2W4X2"
+
+
+def rejects(model, loc, msg=None, **kwargs):
+    """Assert construction fails with an error at `loc` (and containing `msg`)."""
+    with pytest.raises(ValidationError) as exc:
+        model(**kwargs)
+    errors = exc.value.errors()
+    hits = [e for e in errors if e["loc"][: len(loc)] == tuple(loc)]
+    assert hits, f"no error at {tuple(loc)}: {errors}"
+    if msg is not None:
+        assert any(msg in e["msg"] or msg == e["type"] for e in hits), errors
+
+
+def base_fields(**overrides):
+    raw = {
+        "id": ENTITY_ID,
+        "type": "Entity",
+        "title": "An entity",
+        "schema_version": "0.1.0",
+        "ontology_version": "0.1.0",
+        "knowledge_state": {"status": "candidate", "origin": "human"},
+        "provenance": {"record_ids": [RECORD_ID]},
+        "licensing": {"licence": "reference_only"},
+    }
+    raw.update(overrides)
+    return raw
+
+
+def make_source(**overrides):
+    return base_fields(
+        **{
+            "id": SOURCE_ID,
+            "type": "Source",
+            "title": "A source",
+            "provenance": {},
+            **overrides,
+        }
+    )
+
+
+def make_observation(**overrides):
+    raw = base_fields(
+        id=OBS_ID,
+        type="Observation",
+        title="Lake area",
+        provenance={"record_ids": [RECORD_ID], "source_nodes": [SOURCE_ID]},
+        temporal={"observation_time": {"acquisition_time": "2024-09-14T05:10:00Z"}},
+        subject_id=ENTITY_ID,
+        variable="lake_area",
+        value=1.23,
+        unit="km2",
+        source=SOURCE_ID,
+        uncertainty={"lower": 1.18, "upper": 1.28},
+    )
+    raw.update(copy.deepcopy(overrides))
+    return raw
+
+
+# --- valid ---------------------------------------------------------------
+
+
+def test_valid_observation():
+    o = Observation(**make_observation())
+    assert o.value == 1.23
+    assert o.unit == "km2"
+    assert o.uncertainty == ValueUncertainty(lower=1.18, upper=1.28)
+    assert o.temporal.observation_time.acquisition_time == "2024-09-14T05:10:00Z"
+    assert o.type == "Observation"
+
+
+def test_observation_type_defaults():
+    raw = make_observation()
+    del raw["type"]
+    assert Observation(**raw).type == "Observation"
+
+
+def test_field_order_follows_adr_0019():
+    assert list(CRICObject.model_fields) == [
+        "id",
+        "type",
+        "subtype",
+        "title",
+        "aliases",
+        "schema_version",
+        "ontology_version",
+        "knowledge_state",
+        "temporal",
+        "provenance",
+        "licensing",
+        "relationships",
+        "tags",
+        "spatial",
+        "epistemic",
+    ]
+
+
+def test_type_specs_is_not_a_field():
+    assert "TYPE_SPECS" not in CRICObject.model_fields
+    assert CRICObject.TYPE_SPECS is CORE_TYPE_SPECS
+
+
+def test_defaults():
+    e = Entity(**base_fields())
+    assert e.subtype is None
+    assert e.aliases == ()
+    assert e.relationships == ()
+    assert e.tags == ()
+    assert e.temporal == Temporal()
+    assert e.spatial is None
+
+
+def test_absent_epistemic_is_none_not_unknown():
+    e = Entity(**base_fields())
+    assert e.epistemic is None
+    assert e.epistemic != EpistemicStatus.UNKNOWN
+
+
+def test_objects_are_frozen():
+    e = Entity(**base_fields())
+    with pytest.raises(ValidationError):
+        e.title = "changed"
+
+
+def test_observation_time_uncertainty_only_validates():
+    # ADR-0021 AD12/AD13: an instant dated only by its source's bounds.
+    o = Observation(
+        **make_observation(
+            temporal={
+                "observation_time": {
+                    "instant": True,
+                    "uncertainty": {
+                        "start": {"earliest": "2024-09-10", "latest": "2024-09-14"}
+                    },
+                }
+            }
+        )
+    )
+    assert o.temporal.observation_time.start is None
+
+
+def test_observation_without_uncertainty():
+    raw = make_observation()
+    del raw["uncertainty"]
+    assert Observation(**raw).uncertainty is None
+
+
+def test_uncertainty_bounds_inclusive():
+    Observation(**make_observation(uncertainty={"lower": 1.23, "upper": 1.23}))
+
+
+# --- Observation value ---------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", [False, "1.23"])
+def test_value_rejects_bool_and_str(bad):
+    rejects(Observation, ("value",), "not a bool or str", **make_observation(value=bad))
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_value_rejects_non_finite(bad):
+    rejects(Observation, ("value",), "finite", **make_observation(value=bad))
+
+
+def test_value_outside_uncertainty():
+    rejects(
+        Observation,
+        (),
+        "lower <= value <= upper",
+        **make_observation(uncertainty={"lower": 1.30, "upper": 1.40}),
+    )
+
+
+def test_value_uncertainty_lower_above_upper():
+    rejects(ValueUncertainty, (), "lower <= upper", lower=2.0, upper=1.0)
+
+
+def test_value_uncertainty_rejects_bool():
+    rejects(ValueUncertainty, ("lower",), "not a bool or str", lower=True, upper=2.0)
+
+
+def test_unit_must_be_non_empty():
+    rejects(Observation, ("unit",), "string_too_short", **make_observation(unit=""))
+
+
+def test_subject_id_must_be_cric_id():
+    rejects(
+        Observation,
+        ("subject_id",),
+        "colon-separated",
+        **make_observation(subject_id="CRIC-LAKE-001"),
+    )
+
+
+def test_source_must_be_cric_id():
+    rejects(
+        Observation,
+        ("source",),
+        "colon-separated",
+        **make_observation(source="CRIC-SRC-001"),
+    )
+
+
+def test_observation_rejects_redefined_observation_time_key():
+    # observation_time is `temporal.observation_time`, not a subtype key.
+    rejects(
+        Observation,
+        ("observation_time",),
+        "extra_forbidden",
+        **make_observation(observation_time="2024-09-14"),
+    )
+
+
+# --- Observation time ----------------------------------------------------
+
+
+def test_missing_observation_time_rejected():
+    rejects(
+        Observation,
+        (),
+        "temporal.observation_time",
+        **make_observation(temporal={}),
+    )
+
+
+def test_empty_observation_time_rejected():
+    rejects(
+        Observation,
+        (),
+        "temporal.observation_time",
+        **make_observation(temporal={"observation_time": {}}),
+    )
+
+
+def test_instant_flag_alone_rejected():
+    rejects(
+        Observation,
+        (),
+        "temporal.observation_time",
+        **make_observation(temporal={"observation_time": {"instant": True}}),
+    )
+
+
+# --- type and id ---------------------------------------------------------
+
+
+def test_id_segment_mismatch():
+    rejects(Observation, (), "'claim'", **make_observation(id=CLAIM_ID))
+
+
+def test_id_must_be_cric_id():
+    rejects(Entity, ("id",), "colon-separated", **base_fields(id="CRIC-LAKE-001"))
+
+
+def test_provenance_record_is_not_a_cricobject():
+    rejects(
+        CRICObject,
+        (),
+        "not a CRICObject",
+        **base_fields(
+            id=RECORD_ID,
+            type="ProvenanceRecord",
+        ),
+    )
+
+
+def test_unknown_type_rejected():
+    rejects(
+        Entity,
+        (),
+        "unknown type",
+        **base_fields(id="CRIC:core:glacier:01HZY3K7Q8M2N4P6R8T0V2W4X4", type="Glacier"),
+    )
+
+
+def test_core_type_in_domain_namespace():
+    s = SourceObject(**make_source(id=FLOOD_SOURCE_ID))
+    assert s.id == FLOOD_SOURCE_ID
+
+
+def test_extension_entry_on_subclass():
+    class GlacialLake(Entity):
+        TYPE_SPECS: ClassVar = {
+            **CORE_TYPE_SPECS,
+            **dict([extension_type("GlacialLake", "cryosphere", "glacial_lake")]),
+        }
+
+    lake = GlacialLake(**base_fields(id=LAKE_ID, type="GlacialLake"))
+    assert lake.type == "GlacialLake"
+    rejects(
+        GlacialLake,
+        (),
+        "namespace",
+        **base_fields(
+            id="CRIC:glof:glacial_lake:01HZY3K7Q8M2N4P6R8T0V2W4X2",
+            type="GlacialLake",
+        ),
+    )
+    # The base class does not know the extension type.
+    rejects(Entity, (), "unknown type", **base_fields(id=LAKE_ID, type="GlacialLake"))
+
+
+def test_cric_schema_version_rejected():
+    raw = base_fields()
+    raw["cric_schema_version"] = raw.pop("schema_version")
+    with pytest.raises(ValidationError) as exc:
+        Entity(**raw)
+    locs = {(e["loc"], e["type"]) for e in exc.value.errors()}
+    assert (("cric_schema_version",), "extra_forbidden") in locs
+    assert (("schema_version",), "missing") in locs
+
+
+# --- lineage minimum (AD8, rule Z) ---------------------------------------
+
+
+def test_non_source_with_no_lineage_rejected():
+    rejects(Entity, (), "lineage", **base_fields(provenance={}))
+
+
+def test_source_nodes_alone_rejected():
+    rejects(
+        Observation,
+        (),
+        "lineage",
+        **make_observation(
+            provenance={"source_nodes": [SOURCE_ID], "parent_nodes": [], "record_ids": []}
+        ),
+    )
+
+
+def test_embedded_only_lineage_validates():
+    o = Observation(
+        **make_observation(
+            provenance={"source_nodes": [SOURCE_ID], "parent_nodes": [SOURCE_ID]}
+        )
+    )
+    assert o.provenance.record_ids == ()
+
+
+def test_record_ids_alone_validates():
+    e = Entity(**base_fields(provenance={"record_ids": [RECORD_ID]}))
+    assert e.provenance.record_ids == (RECORD_ID,)
+
+
+# --- SourceObject --------------------------------------------------------
+
+
+def test_source_with_no_lineage_validates():
+    s = SourceObject(**make_source())
+    assert s.type == "Source"
+    assert s.provenance.record_ids == ()
+
+
+def test_source_may_carry_lineage():
+    s = SourceObject(
+        **make_source(provenance={"record_ids": [RECORD_ID], "parent_nodes": [SOURCE_ID]})
+    )
+    assert s.provenance.parent_nodes == (SOURCE_ID,)
+
+
+def test_source_type_is_fixed():
+    rejects(SourceObject, ("type",), "literal_error", **make_source(type="Entity"))
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("uris", ["https://example.org/a"]), ("publisher", "Some agency")],
+)
+def test_source_rejects_unlisted_keys(key, value):
+    rejects(SourceObject, (key,), "extra_forbidden", **make_source(**{key: value}))

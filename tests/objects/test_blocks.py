@@ -275,7 +275,7 @@ def test_relationship_target_not_cric_id():
     rejects(
         RelationshipEntry,
         ("target",),
-        "CRIC",
+        "colon-separated",
         predicate="fed_by",
         target="CRIC-LAKE-001",
     )
