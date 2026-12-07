@@ -10,7 +10,7 @@ exported JSON Schema.
 
 **Architecture:** Five sequential PRs, each from its own worktree off
 `origin/main`. Each PR merges before the next starts, and only the approver
-merges. New code is three packages, `temporal`, `objects` and `okf`, plus a
+merges. New code is four packages, `temporal`, `type_registry`, `objects` and `okf`, plus a
 `schema` exporter, all Pydantic v2, frozen, `extra="forbid"`. ProvenanceRecord
 stays the existing standalone Freeze Point 4 model.
 
