@@ -55,8 +55,9 @@ jsonschema (tests only), pytest, ruff 0.16.6, mypy 2.3.1, GitHub Actions.
 1. **YAML type coercion on `Observation.value`.** `false`, `"1.23"`, `.nan` and
    `.inf` are all rejected; only a finite int or float is accepted. Pinned in
    Task 10.
-2. **Naive datetimes in any temporal block** (no timezone) are rejected, not
-   assumed UTC. Pinned in Task 8.
+2. **Temporal values are never given an invented zone** (ADR-0021). A zoneless
+   timestamp is kept as local time with the zone unknown, not assumed UTC; only
+   `system_time` must be zoned. Pinned in Task 8.
 3. **Unsafe YAML tags** (`!!python/object/apply:os.system`) raise `OkfError` and
    never execute. Pinned in Task 11.
 4. **Misspelt or unknown frontmatter keys** (for example `knowlege_state`) are
@@ -379,7 +380,7 @@ Expected: FAIL with `ImportError: CORE_NAMESPACES`.
   (add `uncertainty: {earliest:, latest:}` under `event_time`)
 
 - [ ] **Step 1: Write ADR-0021**
-  - Title: `# ADR-0021: Freeze Point 3 — event_time.uncertainty as earliest/latest interval`.
+  - Title: `# ADR-0021: Freeze Point 3 — partial-date instants and per-endpoint uncertainty for event and observation time`.
   - Content:
     - the evidence: `GLOF-Ontology.md` §Temporal, which lists "earliest/latest
       possible time";
@@ -440,8 +441,13 @@ the registry §7 rules it quotes. Where this task and the ADR differ, the ADR go
    - any lower/upper pair of the same endpoint (BP, BS);
    - any lower constraint of `start` against any upper constraint of `end` (BF, BR).
 
+   - a present `observation_time.acquisition_time` against `start`'s lower
+     constraints and `end`'s upper constraints, as a value that must lie between
+     them (BV).
+
    For `valid_time`, `from` is the start and `to` is the end; it has no bounds. The
-   dimensions are not checked against each other. These are
+   dimensions are not checked against each other. `system_time` checks
+   `created_at <= updated_at` (BX). These are
    `model_validator(mode="after")` checks.
 
 - [ ] **Step 1: Write the failing tests**
@@ -554,6 +560,13 @@ def test_seconds_are_optional(v):  # BO
 def test_grammar_rejections(v):  # BI, BO
     bad({"event_time": {"start": v}})
 
+@pytest.mark.parametrize("acq,valid", [("2002-08-20", False), ("2002-08-12", True)])
+def test_acquisition_time_lies_within_the_observation(acq, valid):  # BV
+    (ok if valid else bad)({"observation_time": {"start": "2002-08-10", "end": "2002-08-14", "acquisition_time": acq}})
+
+def test_system_time_created_at_not_after_updated_at():  # BX
+    bad({"system_time": {"created_at": "2024-10-02T00:00:00Z", "updated_at": "2024-10-01T00:00:00Z"}})
+
 def test_system_time_must_be_zoned():  # BE
     bad({"system_time": {"created_at": "1994-08-03T10:30:00"}})
 
@@ -578,8 +591,8 @@ def test_precision_is_an_unvalidated_string_pending_d33():
 ```
 
 The conflicting-dates row (two Claims) is not a Task 8 test. `Claim` has no subtype
-contract yet (ADR-0021, controller ruling BL), so that row stays an illustrative ADR
-example.
+contract yet (ADR-0021, controller ruling BL); the test is deferred to PR 5's `Claim`
+work (ruling BY).
 
 - [ ] **Step 2: Run them and see them fail** (`ModuleNotFoundError: cric_core.temporal`)
 - [ ] **Step 3: Implement the models and validators above**

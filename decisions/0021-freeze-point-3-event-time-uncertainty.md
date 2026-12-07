@@ -71,6 +71,13 @@ and the registry state it identically. This section records who decided each par
 - **BT:** conflicting dates are separate `Claim`s or separately contracted event-time
   assertion nodes (TEO `:170`), never one `uncertainty` range. The two Claims below are
   one demonstrated path.
+- **BV:** a present `acquisition_time` must be admissible within the observation's
+  `start`/`end`. A single uncertain acquisition sets `start` and `uncertainty.start`,
+  and omits `acquisition_time` or sets it equal to `start`.
+- **BW:** pairwise checks are accepted (§7, Order).
+- **BX:** `system_time.created_at` ≤ `updated_at`, a software invariant.
+- **BY:** the plan's stale lines are aligned with this ADR; the two-Claim test is
+  deferred to PR 5's `Claim` work.
 - **BU:** the plan's Task 8 now implements this contract
   (`docs/superpowers/plans/2026-12-06-cric-core-remedy.md`, "Task 8:
   `cric_core.temporal`").
@@ -109,6 +116,8 @@ claimed.
 | Joint endpoints (BR) | `{start: {earliest: "2024-08-10"}, end: {latest: "2024-08-05"}}`, no nominal values / `{start: {earliest: "2024-08-01", latest: "2024-08-06"}, end: {latest: "2024-08-05"}}` | **rejected** / valid |
 | Nominal vs bounds (BS) | `start: "1994-08-10"` with `{start: {latest: "1994-08-03"}}` / `start: "1994-08"` with `{start: {earliest: "1994-08-15"}}` | **rejected** / valid |
 | Grammar (BI, BO) | `"1994-08-03T10:30"`, `"1994-08-03T10:30Z"` / the seven rejected values in §7 | valid / **rejected** |
+| Acquisition outside the observation (BV) | `observation_time: {start: "2002-08-10", end: "2002-08-14", acquisition_time: "2002-08-20"}` / `acquisition_time: "2002-08-12"` | **rejected** / valid |
+| System time order (BX) | `created_at: "2024-10-02T00:00:00Z", updated_at: "2024-10-01T00:00:00Z"` | **rejected** |
 | Negative zero offset (BI) | `"1994-08-03T10:30-00:00"` | **rejected** |
 | Zones (BE) | `system_time.created_at: "1994-08-03T10:30:00"` | **rejected** |
 | Closure (BD) | `{}`; `{start: {}}`; `{start: {earliest: null}}`; an extra key `note` | **rejected** |
@@ -119,7 +128,7 @@ The Claims are illustrative. `subject` is from the Claim reference model
 (`Claims-Contradictions-and-Knowledge-Lifecycle.md:21`), a dependency pending the Claim
 subtype contract, not executable today. Ids are placeholders. Each Claim names its own
 Source as parent (ADR-0019, Decision 3, rules Z and V); `contradicts` is registered
-(registry `:251`; FP5, ADR-0010) and carried in ADR-0019's relationship entry.
+(registry `:253`; FP5, ADR-0010) and carried in ADR-0019's relationship entry.
 
 ```yaml
 - type: Claim
@@ -202,7 +211,7 @@ temporal:
     superseded_at:
 ```
 
-Old R `:183` is now `:205`, text unchanged. New R `:207-242` is inserted after it:
+Old R `:183` is now `:205`, text unchanged. New R `:207-244` is inserted after it:
 
 ````markdown
 Rules for this block (`decisions/0021-freeze-point-3-event-time-uncertainty.md`):
@@ -216,11 +225,13 @@ Rules for this block (`decisions/0021-freeze-point-3-event-time-uncertainty.md`)
 - **Grammar.** `hh` is 00–23, `mm` 00–59 and `ss` 00–59: no leap second and no `24:00`. Seconds are optional; a fraction `.f` is 1–9 digits and requires seconds. `T` and `Z` are uppercase. An offset lies within −12:00 to +14:00, and `-00:00` is rejected. There is no surrounding whitespace and no space separator. Examples of rejected values: `"1994-8"`, `"1994-08-3"`, `"1995-02-29"`, `"1994-08-03T24:00:00Z"`, `"1994-08-03T10:30:00+15:00"`, `"1994-08-03 10:30:00"`, `"1994-08-03T10:30.5"`.
 - **No normalisation.** A value is stored as written: no zone, time of day or precision is added or removed. The first four forms carry no zone. `system_time` values are always zoned timestamps, because software writes them.
 - **Periods.** A year, year-month or date stands for every instant in its period, and so does a timestamp without seconds, for its minute. A timestamp with seconds stands for one instant.
-- **Order.** Checks reject only what definitely cannot hold. Two zoneless values share the object's local frame and are compared directly. When a zoneless value meets a zoned timestamp, the zoneless value's instants run from its local start read at UTC+14 to its local end read at UTC−12. An endpoint's *admissible* instants are those in its nominal value's period (if given) that also lie within its `uncertainty` part (if given); an exclusive bound first removes its whole period, or its one instant. Within each of `event_time`, `observation_time` and `valid_time`:
+- **Order.** Checks reject only what definitely cannot hold. Two zoneless values share the object's local frame and are compared directly. When a zoneless value meets a zoned timestamp, the zoneless value's instants run from its local start read at UTC+14 to its local end read at UTC−12. Each check compares two values at a time; with mixed zones this can only accept more, and never rejects a valid record. An endpoint's *admissible* instants are those in its nominal value's period (if given) that also lie within its `uncertainty` part (if given); an exclusive bound first removes its whole period, or its one instant. Within each of `event_time`, `observation_time` and `valid_time`:
   - an endpoint with no admissible instant is rejected: a part whose bounds leave no instant, or a nominal value whose period does not overlap its part's interval;
-  - the dimension is rejected when every admissible start instant is later than every admissible end instant (for `valid_time`, `from` and `to`).
+  - the dimension is rejected when every admissible start instant is later than every admissible end instant (for `valid_time`, `from` and `to`);
+  - a present `observation_time.acquisition_time` is rejected when every instant it can stand for is earlier than every admissible `start` instant or later than every admissible `end` instant. A single uncertain acquisition instant sets `start` (with `uncertainty.start`) and either omits `acquisition_time` or sets it equal to `start`.
 
   So `start: "1994-08-04", end: "1994-08-03"` is rejected, and so are `{earliest: "1994-08-03", latest: "1994-08-03", latest_exclusive: true}`, `start: "1994-08-10"` with `uncertainty.start.latest: "1994-08-03"`, and `uncertainty.start.earliest: "2024-08-10"` with `uncertainty.end.latest: "2024-08-05"`. `start: "1994-08"` with `uncertainty.start.earliest: "1994-08-15"` is accepted. The dimensions are not checked against each other.
+- **`system_time`:** `created_at` ≤ `updated_at`, a software invariant.
 - **Omission.** An omitted instant asserts nothing. An omitted `valid_time.from` or `to` means that endpoint is unknown, not that validity is unbounded.
 - **`uncertainty`** has the same shape on `event_time` and `observation_time`, and exists on no other dimension. Its keys are exactly `start` and `end`. Each part bounds that endpoint (`start` or `end`) of its dimension, and its keys are exactly `earliest`, `latest`, `earliest_exclusive` and `latest_exclusive`. The two flags are booleans that default to false; a flag set to true without its bound is rejected. A null value is the same as an omitted one. A part that is present has at least one bound; an empty part or an empty `uncertainty` is rejected. An instantaneous event, or a single acquisition instant, uses `start` only. `uncertainty` may be given without a nominal `start` or `end`; a nominal value given with it is the best estimate within its bounds.
 - **Bounds** are inclusive at their stated precision by default: a partial bound includes its whole period. An exclusive bound excludes its whole period, or its one instant if it is a timestamp with seconds. "Before 3 August 1994" is `latest: "1994-08-03"` with `latest_exclusive: true`.
@@ -249,7 +260,6 @@ uncertainty:            # both endpoints uncertain
 - **Timestamps only:** rejected by AD9 and AD11; it invents zones.
 - **A strict bound encoded as the previous period** (round 1): rejected by BJ; it loses
   the threshold.
-- **Observation uncertainty deferred** (round 2's BK): rejected by AD12.
 - **Nominal values unconstrained by their bounds** (rounds 0–2): rejected by BS.
 
 ## Consequences
@@ -267,6 +277,6 @@ uncertainty:            # both endpoints uncertain
 `GLOF-Ontology.md:92`; TEO `:21-22`, `:41`, `:61`, `:92`, `:112-125`, `:161`,
 `:166-167`, `:170`; `Cryosphere-Ontology.md:420`, `:425`;
 `Claims-Contradictions-and-Knowledge-Lifecycle.md:21`; `CRIC-PRD-MASTER.md:17`, `:20`;
-registry `:160-242` (new), `:251`; ADR-0010, ADR-0012, ADR-0016, ADR-0018, ADR-0019;
+registry `:160-244` (new), `:253`; ADR-0010, ADR-0012, ADR-0016, ADR-0018, ADR-0019;
 `docs/OPEN_QUESTIONS.md` D33, D35, D38, D39; the plan's Task 8; the different-engine
 challenges, rounds 0–3, recorded in the PR.
