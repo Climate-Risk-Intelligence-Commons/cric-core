@@ -9,9 +9,14 @@ Rules enforced here:
 
 - A ``ProvenanceRecord`` is a canonical type but not a ``CRICObject``
   (ADR-0019 Decision 2).
+- ``CRICObject`` is never instantiated directly, and a core type name is
+  constructed only through its own class (``Entity``, ``SourceObject``,
+  ``Observation``), so a subtype's checks cannot be skipped by building it as
+  another class. A core type with no class yet cannot be constructed.
 - ``id`` is a canonical CRIC ID whose type segment matches ``type`` through the
   stored type map, ``TYPE_SPECS`` (ADR-0004 decisions 5-6, ADR-0020). A domain
-  subclass adds its own types with ``type_registry.extension_type``.
+  subclass adds its own types with ``type_registry.extension_type``; the map is
+  checked and frozen when the class is defined.
 - Lineage minimum: every object except a Source names a parent, through
   ``provenance.parent_nodes`` or ``provenance.record_ids``; ``source_nodes``
   alone never suffices (ADR-0019 negative tests). Which nodes those IDs name,
@@ -31,7 +36,8 @@ See ``decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md``,
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, ClassVar, Final, Literal, Self
+from types import MappingProxyType
+from typing import Annotated, Any, ClassVar, Final, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -53,7 +59,12 @@ from cric_core.objects.blocks import (
     SpatialBlock,
 )
 from cric_core.temporal import Temporal
-from cric_core.type_registry import CORE_TYPE_SPECS, TypeSpec, check_id_for_type
+from cric_core.type_registry import (
+    CORE_TYPE_SPECS,
+    TypeSpec,
+    check_id_for_type,
+    validate_type_specs,
+)
 
 _NOT_AN_OBJECT: Final = "ProvenanceRecord"
 _SOURCE: Final = "Source"
@@ -64,7 +75,19 @@ NonEmptyStr = Annotated[StrictStr, StringConstraints(min_length=1)]
 class CRICObject(BaseModel):
     """The base object contract (ADR-0019 Decision 1), fields in ADR order.
 
-    ``epistemic`` has no default block: an absent block is not ``unknown``.
+    Not instantiated directly: construct a typed subclass. ``epistemic`` has
+    no default block: an absent block is not ``unknown``.
+
+    A domain subclass extends ``TYPE_SPECS``; the map is validated and frozen
+    when the class is defined::
+
+        class GlacialLake(Entity):
+            TYPE_SPECS = MappingProxyType(
+                {
+                    **CORE_TYPE_SPECS,
+                    **dict([extension_type("GlacialLake", "cryosphere", "glacial_lake")]),
+                }
+            )
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -87,12 +110,33 @@ class CRICObject(BaseModel):
     spatial: SpatialBlock | None = None
     epistemic: EpistemicBlock | None = None
 
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
+        super().__pydantic_init_subclass__(**kwargs)
+        cls.TYPE_SPECS = validate_type_specs(cls.TYPE_SPECS)
+
     @model_validator(mode="after")
     def _check_type(self) -> Self:
         if self.type == _NOT_AN_OBJECT:
             raise ValueError(
                 "a ProvenanceRecord is not a CRICObject (ADR-0019 Decision 2)"
             )
+        if type(self) is CRICObject:
+            raise ValueError(
+                "CRICObject is not instantiated directly; construct a typed subclass"
+            )
+        if self.type in CORE_TYPE_SPECS:
+            owner = _CORE_TYPE_CLASSES.get(self.type)
+            if owner is None:
+                raise ValueError(
+                    f"core type {self.type!r} has no class yet and cannot be "
+                    "constructed"
+                )
+            if not isinstance(self, owner):
+                raise ValueError(
+                    f"core type {self.type!r} is constructed only as "
+                    f"{owner.__name__}, not {type(self).__name__}"
+                )
         check_id_for_type(CricId.parse(self.id), self.type, type(self).TYPE_SPECS)
         return self
 
@@ -143,7 +187,7 @@ class Observation(CRICObject):
 
     type: Literal["Observation"] = "Observation"
     subject_id: ObjectId
-    variable: StrictStr
+    variable: NonEmptyStr
     value: FiniteFloat
     unit: NonEmptyStr
     method: StrictStr | None = None
@@ -175,3 +219,14 @@ class Observation(CRICObject):
                 "value outside its uncertainty: need lower <= value <= upper"
             )
         return self
+
+
+# Each core type name is constructed only through its own class (and that
+# class's subclasses). A core type absent here has no class yet.
+_CORE_TYPE_CLASSES: Final[Mapping[str, type[CRICObject]]] = MappingProxyType(
+    {
+        "Entity": Entity,
+        "Source": SourceObject,
+        "Observation": Observation,
+    }
+)

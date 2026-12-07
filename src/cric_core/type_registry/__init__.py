@@ -9,7 +9,9 @@ ratifies the 34 core segments written out below. An unknown type fails
 
 A core segment is reserved: it means its core type in every namespace. A
 domain type is registered per class with :func:`extension_type` and resolves
-by the pair (namespace, segment). That in-code entry is not ADR-0020's
+by the pair (namespace, segment); :func:`validate_type_specs` checks a whole
+map (core entries unchanged, domain entries namespaced, outside the core
+segments, and unique per pair). That in-code entry is not ADR-0020's
 registration list (decision 6) and mints nothing. Open question D37 (the
 registry proper) stays open.
 
@@ -98,6 +100,11 @@ def extension_type(
 
     A domain may not redefine a core type, and core segments are reserved in
     every namespace (ADR-0020 decision 4).
+
+    A namespace in ``CORE_NAMESPACES`` is for types owned by the Core
+    Maintainer (ADR-0020 ruling AP). This function does not refuse one: a
+    domain that registers a type under a core namespace is non-conforming, and
+    that is caught at review, not here.
     """
     if type_name in CORE_TYPE_SPECS:
         raise TypeRegistryError(
@@ -116,6 +123,45 @@ def extension_type(
             f"id_segment {id_segment!r} is reserved by a core type (ADR-0020)"
         )
     return type_name, TypeSpec(id_segment, namespace)
+
+
+def validate_type_specs(specs: Mapping[str, TypeSpec]) -> Mapping[str, TypeSpec]:
+    """Check a class's whole type map and return it frozen.
+
+    Every core entry must be present and unchanged; every other entry must
+    carry a namespace and a segment outside ``CORE_ID_SEGMENTS``; and no two
+    non-core entries may share a (namespace, id_segment) pair (ADR-0020
+    decision 4). Raises :class:`TypeRegistryError`.
+    """
+    for name, core in CORE_TYPE_SPECS.items():
+        if specs.get(name) != core:
+            raise TypeRegistryError(
+                f"core type {name!r} must map to {core!r}, got {specs.get(name)!r}"
+            )
+    seen: dict[tuple[str, str], str] = {}
+    for name, spec in specs.items():
+        if name in CORE_TYPE_SPECS:
+            continue
+        if spec.namespace is None:
+            raise TypeRegistryError(f"non-core type {name!r} has no namespace")
+        if not (
+            _SEGMENT.fullmatch(spec.namespace) and _SEGMENT.fullmatch(spec.id_segment)
+        ):
+            raise TypeRegistryError(
+                f"type {name!r}: namespace and id_segment must match [a-z][a-z0-9_]*"
+            )
+        if spec.id_segment in CORE_ID_SEGMENTS:
+            raise TypeRegistryError(
+                f"type {name!r}: id_segment {spec.id_segment!r} is reserved "
+                f"by a core type (ADR-0020)"
+            )
+        pair = (spec.namespace, spec.id_segment)
+        if pair in seen:
+            raise TypeRegistryError(
+                f"types {seen[pair]!r} and {name!r} share namespace/segment {pair!r}"
+            )
+        seen[pair] = name
+    return MappingProxyType(dict(specs))
 
 
 def check_id_for_type(
@@ -150,4 +196,5 @@ __all__ = [
     "TypeSpec",
     "check_id_for_type",
     "extension_type",
+    "validate_type_specs",
 ]

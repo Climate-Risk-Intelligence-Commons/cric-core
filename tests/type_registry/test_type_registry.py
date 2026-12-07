@@ -14,6 +14,7 @@ from cric_core.type_registry import (
     TypeSpec,
     check_id_for_type,
     extension_type,
+    validate_type_specs,
 )
 
 ULID = "01HZY3K7Q8M2N4P6R8T0V2W4X8"
@@ -72,7 +73,15 @@ def test_core_map_is_exactly_the_34_stored_pairs():
 
 
 def test_cricobject_and_roots_have_no_entry():
-    for name in ("CRICObject", "SourceObject", "Thing"):
+    # ADR-0020 4a: CRICObject and the five registry §3 roots get no entry.
+    for name in (
+        "CRICObject",
+        "KnowledgeObject",
+        "ResourceObject",
+        "ComputationalObject",
+        "GovernanceObject",
+        "QualityObject",
+    ):
         assert name not in CORE_TYPE_SPECS
 
 
@@ -141,3 +150,54 @@ def test_check_extension_type():
 def test_check_unknown_type_fails():
     with pytest.raises(TypeRegistryError, match="unknown type"):
         check_id_for_type(cid("core", "glacier"), "Glacier", CORE_TYPE_SPECS)
+
+
+# --- validate_type_specs (whole-map check) --------------------------------
+
+
+def test_validate_type_specs_freezes():
+    specs = validate_type_specs({**CORE_TYPE_SPECS, GLACIAL_LAKE[0]: GLACIAL_LAKE[1]})
+    assert specs[GLACIAL_LAKE[0]] == GLACIAL_LAKE[1]
+    with pytest.raises(TypeError):
+        specs["Pond"] = TypeSpec("pond", "cryosphere")  # type: ignore[index]
+
+
+def test_validate_type_specs_missing_core_entry():
+    specs = {k: v for k, v in CORE_TYPE_SPECS.items() if k != "Claim"}
+    with pytest.raises(TypeRegistryError, match="core type 'Claim'"):
+        validate_type_specs(specs)
+
+
+def test_validate_type_specs_core_rebind():
+    with pytest.raises(TypeRegistryError, match="core type 'Claim'"):
+        validate_type_specs({**CORE_TYPE_SPECS, "Claim": TypeSpec("source")})
+
+
+def test_validate_type_specs_non_core_without_namespace():
+    with pytest.raises(TypeRegistryError, match="no namespace"):
+        validate_type_specs({**CORE_TYPE_SPECS, "Glacier": TypeSpec("glacier")})
+
+
+def test_validate_type_specs_core_segment():
+    with pytest.raises(TypeRegistryError, match="reserved"):
+        validate_type_specs({**CORE_TYPE_SPECS, "FloodThing": TypeSpec("event", "flood")})
+
+
+def test_validate_type_specs_bad_pattern():
+    with pytest.raises(TypeRegistryError, match="must match"):
+        validate_type_specs({**CORE_TYPE_SPECS, "Lake": TypeSpec("Lake", "cryo")})
+
+
+def test_validate_type_specs_duplicate_pair():
+    with pytest.raises(TypeRegistryError, match="share namespace/segment"):
+        validate_type_specs(
+            {
+                **CORE_TYPE_SPECS,
+                **dict(
+                    [
+                        extension_type("Lake", "cryo", "lake"),
+                        extension_type("Pond", "cryo", "lake"),
+                    ]
+                ),
+            }
+        )

@@ -6,7 +6,7 @@ stored type map (ADR-0004 decision 5, ADR-0020) and the Observation subtype
 """
 
 import copy
-from typing import ClassVar
+from types import MappingProxyType
 
 import pytest
 from pydantic import ValidationError
@@ -20,7 +20,12 @@ from cric_core.objects import (
     ValueUncertainty,
 )
 from cric_core.temporal import Temporal
-from cric_core.type_registry import CORE_TYPE_SPECS, extension_type
+from cric_core.type_registry import (
+    CORE_TYPE_SPECS,
+    TypeRegistryError,
+    TypeSpec,
+    extension_type,
+)
 
 OBS_ID = "CRIC:core:observation:01HZY3K7Q8M2N4P6R8T0V2W4X8"
 RECORD_ID = "CRIC:core:provenance_record:01HZY3K7Q8M2N4P6R8T0V2W4XA"
@@ -213,6 +218,12 @@ def test_unit_must_be_non_empty():
     rejects(Observation, ("unit",), "string_too_short", **make_observation(unit=""))
 
 
+def test_variable_must_be_non_empty():
+    rejects(
+        Observation, ("variable",), "string_too_short", **make_observation(variable="")
+    )
+
+
 def test_subject_id_must_be_cric_id():
     rejects(
         Observation,
@@ -282,15 +293,13 @@ def test_id_must_be_cric_id():
     rejects(Entity, ("id",), "colon-separated", **base_fields(id="CRIC-LAKE-001"))
 
 
-def test_provenance_record_is_not_a_cricobject():
+@pytest.mark.parametrize("model", [CRICObject, Entity])
+def test_provenance_record_is_not_a_cricobject(model):
     rejects(
-        CRICObject,
+        model,
         (),
         "not a CRICObject",
-        **base_fields(
-            id=RECORD_ID,
-            type="ProvenanceRecord",
-        ),
+        **base_fields(id=RECORD_ID, type="ProvenanceRecord"),
     )
 
 
@@ -310,13 +319,17 @@ def test_core_type_in_domain_namespace():
 
 def test_extension_entry_on_subclass():
     class GlacialLake(Entity):
-        TYPE_SPECS: ClassVar = {
-            **CORE_TYPE_SPECS,
-            **dict([extension_type("GlacialLake", "cryosphere", "glacial_lake")]),
-        }
+        TYPE_SPECS = MappingProxyType(
+            {
+                **CORE_TYPE_SPECS,
+                **dict([extension_type("GlacialLake", "cryosphere", "glacial_lake")]),
+            }
+        )
 
     lake = GlacialLake(**base_fields(id=LAKE_ID, type="GlacialLake"))
     assert lake.type == "GlacialLake"
+    # A subclass of Entity is still an Entity.
+    assert GlacialLake(**base_fields()).type == "Entity"
     rejects(
         GlacialLake,
         (),
@@ -327,7 +340,101 @@ def test_extension_entry_on_subclass():
         ),
     )
     # The base class does not know the extension type.
+    assert "GlacialLake" not in Entity.TYPE_SPECS
     rejects(Entity, (), "unknown type", **base_fields(id=LAKE_ID, type="GlacialLake"))
+
+
+def test_subclass_type_specs_frozen_at_definition():
+    class Pond(Entity):
+        TYPE_SPECS = {  # noqa: RUF012 -- a plain dict, frozen by the base class
+            **CORE_TYPE_SPECS,
+            **dict([extension_type("Pond", "cryosphere", "pond")]),
+        }
+
+    assert isinstance(Pond.TYPE_SPECS, MappingProxyType)
+    with pytest.raises(TypeError):
+        Pond.TYPE_SPECS["Lake"] = TypeSpec("lake", "cryosphere")  # type: ignore[index]
+
+
+def test_subclass_duplicate_pair_rejected():
+    with pytest.raises(TypeRegistryError, match="share namespace/segment"):
+
+        class Collide(Entity):
+            TYPE_SPECS = MappingProxyType(
+                {
+                    **CORE_TYPE_SPECS,
+                    **dict(
+                        [
+                            extension_type("Lake", "cryo", "lake"),
+                            extension_type("Pond", "cryo", "lake"),
+                        ]
+                    ),
+                }
+            )
+
+
+def test_subclass_core_rebind_rejected():
+    with pytest.raises(TypeRegistryError, match="core type 'Claim'"):
+
+        class Rebind(Entity):
+            TYPE_SPECS = MappingProxyType(
+                {**CORE_TYPE_SPECS, "Claim": TypeSpec("source")}
+            )
+
+
+def test_subclass_hand_built_core_segment_rejected():
+    with pytest.raises(TypeRegistryError, match="reserved"):
+
+        class Steal(Entity):
+            TYPE_SPECS = MappingProxyType(
+                {**CORE_TYPE_SPECS, "FloodThing": TypeSpec("event", "flood")}
+            )
+
+
+# --- typed classes own their core types ----------------------------------
+
+
+def test_cricobject_not_instantiated_directly():
+    rejects(CRICObject, (), "not instantiated directly", **base_fields())
+
+
+def test_observation_typed_entity_rejected():
+    rejects(
+        Entity,
+        (),
+        "constructed only as Observation",
+        **base_fields(id=OBS_ID, type="Observation"),
+    )
+
+
+def test_source_typed_entity_rejected():
+    # Otherwise it would skip the lineage minimum.
+    rejects(
+        Entity,
+        (),
+        "constructed only as SourceObject",
+        **base_fields(id=SOURCE_ID, type="Source", provenance={}),
+    )
+
+
+def test_data_asset_via_cricobject_rejected():
+    rejects(
+        CRICObject,
+        (),
+        "not instantiated directly",
+        **base_fields(id="CRIC:core:data_asset:01HZY3K7Q8M2N4P6R8T0V2W4X2", type="DataAsset"),
+    )
+
+
+@pytest.mark.parametrize("type_name", ["Claim", "DataAsset"])
+def test_core_type_without_class_rejected(type_name):
+    segment = CORE_TYPE_SPECS[type_name].id_segment
+    rejects(
+        Entity,
+        (),
+        "has no class yet",
+        **base_fields(id=f"CRIC:core:{segment}:01HZY3K7Q8M2N4P6R8T0V2W4X2", type=type_name),
+    )
 
 
 def test_cric_schema_version_rejected():
