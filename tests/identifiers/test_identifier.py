@@ -100,6 +100,26 @@ def test_core_type_segment_under_a_domain_namespace_keeps_its_segment():
     assert result.type == "event"
 
 
+def test_domain_segment_in_use_blocks_a_later_core_segment():
+    # Controller ruling AO, documented negative case: flood has minted
+    # `hazard_index`, so a later core `HazardIndex` must pick another
+    # segment. Governance enforces this (the migration ADR searches every
+    # namespace); the parser cannot. This pins only the parse side.
+    result = CricId.parse(f"CRIC:flood:hazard_index:{VALID_ULID}")
+
+    assert result.is_domain_namespace is True
+    assert result.type == "hazard_index"
+
+
+def test_non_core_segment_in_a_core_namespace_is_core_owned():
+    # Controller ruling AP: (knowledge, experimental_kind) resolves by the
+    # pair and is owned by the core namespace's owner, the Core Maintainer.
+    result = CricId.parse(f"CRIC:knowledge:experimental_kind:{VALID_ULID}")
+
+    assert result.is_domain_namespace is False
+    assert result.type == "experimental_kind"
+
+
 def test_error_messages_do_not_print_anchored_patterns():
     for bad in (f"CRIC:Flood:event:{VALID_ULID}", f"CRIC:flood:Event:{VALID_ULID}"):
         with pytest.raises(InvalidCricId) as excinfo:
