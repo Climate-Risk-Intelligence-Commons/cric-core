@@ -168,8 +168,12 @@ temporal:
     end:
     precision:
     uncertainty:
-      earliest:
-      latest:
+      start:
+        earliest:
+        latest:
+      end:
+        earliest:
+        latest:
   observation_time:
     start:
     end:
@@ -185,7 +189,30 @@ temporal:
 
 CRIC describes this as **multi-temporal**, with tri-temporal truth at its core: event/world time, valid time, and system/knowledge time, while observation/acquisition time remains explicitly represented.
 
-`event_time.uncertainty` is the earliest and latest possible time of the event. Each bound is a timezone-aware datetime; at least one is given, and `earliest` is not later than `latest`. It may be given without `start` or `end` and is not required to contain them. `precision` remains free text until its vocabulary is ruled (`decisions/0021-freeze-point-3-event-time-uncertainty.md`).
+Rules for this block (`decisions/0021-freeze-point-3-event-time-uncertainty.md`):
+
+- **Instants.** Every instant in `event_time`, `observation_time` and `valid_time` (`start`, `end`, `acquisition_time`, `from`, `to` and the `uncertainty` bounds) is a string in one of four forms: a year (`"1994"`), a year-month (`"1994-08"`), a date (`"1994-08-03"`), or a timestamp `YYYY-MM-DDThh:mm[:ss[.fraction]]` followed by `Z` or `±hh:mm`. A value is stored exactly as the source gave it; no time zone or time of day is added. A year, year-month or date carries no zone. A timestamp without a zone is rejected. `system_time` values are always timestamps with a zone, because software writes them.
+- **Periods.** A year, year-month or date covers its whole period. With no zone it is read at the widest offsets, UTC+14 for its first possible instant and UTC−12 for its last.
+- **Order.** `start` ≤ `end`, `from` ≤ `to` and, within each `uncertainty` part, `earliest` ≤ `latest`. A pair is rejected only when it is definitely reversed: the check passes when the first value's first possible instant is not later than the second value's last possible instant.
+- **`uncertainty`.** Its keys are exactly `start` and `end`. Each part bounds that endpoint of the event, and its keys are exactly `earliest` and `latest`. A null value is the same as an omitted one. A part that is present has at least one bound; an empty part or an empty `uncertainty` is rejected. An instantaneous event uses `start` only. `uncertainty` may be given without `event_time.start` or `end` and is not required to contain them.
+- **Bounds are inclusive at their stated precision.** A partial bound covers its whole period: "before 3 August 1994" is `latest: "1994-08-02"`, and "after 3 August 1994" is `earliest: "1994-08-04"`. A timestamp bound is an inclusive instant.
+- **`precision`** is free text and is not validated. It may describe the event as a whole; each instant's own form already carries its granularity.
+- **Conflicting dates** from different sources are separate `Claim`s, each with its own temporal block. They are never merged into one range.
+
+Examples:
+
+```yaml
+uncertainty:            # one bound: began before 3 August 1994
+  start: {latest: "1994-08-02"}
+---
+uncertainty:            # end only: ended at 14:00 or later
+  end: {earliest: "2024-07-01T14:00:00+05:45"}
+---
+uncertainty:            # both endpoints uncertain
+  start: {earliest: "2024-07-01T10:00:00+05:45", latest: "2024-07-01T11:00:00+05:45"}
+  end: {earliest: "2024-07-01T14:00:00+05:45", latest: "2024-07-01T15:00:00+05:45"}
+# no bounds known: omit `uncertainty`
+```
 
 ## 8. Canonical Relationship Predicates
 
