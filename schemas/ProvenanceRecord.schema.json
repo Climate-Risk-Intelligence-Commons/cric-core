@@ -1,4 +1,5 @@
 {
+  "$comment": "This schema covers structure and key closure only. The Pydantic models in cric_core are the authority: temporal grammar and ordering, CRIC ID format, type ownership, lineage and every cross-field rule are enforced there, not here, so a schema-valid document can still be invalid (ADR-0019). The Freeze Point 4 ProvenanceRecord model does not close its keys, so this schema leaves them open; the OKF loader (cric_core.okf) rejects unknown record keys.",
   "$defs": {
     "Acquisition": {
       "description": "`acquisition:` block. `retrieved_at` is required-whenever-applicable\n(Provenance Requirements: \"acquisition time\", unqualified) and carries\nno relationship to registry \u00a77's `observation_time.acquisition_time`\n(ADR-0013/D24) -- see this module's docstring, Decision 5.",

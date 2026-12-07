@@ -314,7 +314,7 @@ def test_find_markers_raises_when_absent():
         gbs.extract_block("no markers here")
 
 
-# --- slice_state: the Phase 1 exit criterion --------------------------------
+# --- slice_state: the first OKF slice validates end to end ------------------
 # derive_slice_state runs only tests/slice/test_slice.py, so these fake its
 # subprocess like the derive_test_count cases above.
 
@@ -394,13 +394,15 @@ def test_slice_state_raises_when_passed_lines_and_summary_disagree(tmp_path, mon
         gbs.derive_slice_state(_slice_repo(tmp_path))
 
 
-def test_block_reports_the_exit_criterion(monkeypatch):
+def test_block_reports_the_slice_state_with_its_real_scope(monkeypatch):
     _stub_test_count(monkeypatch)
     monkeypatch.setattr(gbs, "derive_slice_state", lambda repo_root: "not met")
     block = gbs.generate_block(REPO_ROOT)
     assert (
-        "- **Phase 1 exit criterion (canonical OKF nodes validate):** not met\n" in block
+        "- **First OKF slice (Source, Entity extension, Observation, 2 provenance "
+        "records) validates end to end:** not met\n" in block
     )
+    assert "exit criterion" not in block
 
 
 # A skipped or xfailed slice test is not a pass: the summary must be nothing

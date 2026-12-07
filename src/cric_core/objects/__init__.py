@@ -1,6 +1,7 @@
 """CRICObject, its subtypes and its component blocks (Freeze Point 2, ADR-0019)."""
 
 from cric_core.objects.base import (
+    CORE_TYPE_CLASSES,
     CRICObject,
     Entity,
     Observation,
@@ -22,6 +23,7 @@ from cric_core.objects.blocks import (
 )
 
 __all__ = [
+    "CORE_TYPE_CLASSES",
     "CRICObject",
     "Confidence",
     "Entity",

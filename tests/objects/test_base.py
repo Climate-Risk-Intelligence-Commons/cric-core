@@ -505,3 +505,36 @@ def test_source_type_is_fixed():
 )
 def test_source_rejects_unlisted_keys(key, value):
     rejects(SourceObject, (key,), "extra_forbidden", **make_source(**{key: value}))
+
+
+# --- a Source subclass may not add the forbidden keys (DH) ----------------
+
+
+def test_source_subclass_declaring_uris_is_refused():  # Codex PR 5 finding 1
+    with pytest.raises(TypeError, match=r"a Source may not declare \['uris'\]"):
+
+        class UriSource(SourceObject):
+            uris: tuple[str, ...]
+
+
+def test_source_subclass_declaring_publisher_is_refused():
+    with pytest.raises(TypeError, match=r"a Source may not declare \['publisher'\]"):
+
+        class PublisherSource(SourceObject):
+            publisher: str | None = None
+
+
+def test_source_subclass_declaring_a_forbidden_alias_is_refused():
+    from pydantic import Field
+
+    with pytest.raises(TypeError, match=r"a Source may not declare \['uris'\]"):
+
+        class AliasedSource(SourceObject):
+            links: tuple[str, ...] = Field(default=(), alias="uris")
+
+
+def test_source_subclass_with_other_fields_is_allowed():
+    class ArchiveSource(SourceObject):
+        archive: str | None = None
+
+    assert "archive" in ArchiveSource.model_fields

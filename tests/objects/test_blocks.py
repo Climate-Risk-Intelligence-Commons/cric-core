@@ -403,3 +403,96 @@ def test_blocks_are_frozen():
     b = EpistemicBlock(status="unknown")
     with pytest.raises(ValidationError, match="frozen_instance"):
         b.status = EpistemicStatus.OBSERVED  # type: ignore[misc]
+
+
+# --- RFC 7946 geometry (DI) ----------------------------------------------
+
+_RING = [[86.0, 27.0], [87.0, 27.0], [87.0, 28.0], [86.0, 27.0]]
+_VALID_GEOMETRIES = {
+    "Point": {"type": "Point", "coordinates": [86.9, 27.9, 5010]},
+    "MultiPoint": {"type": "MultiPoint", "coordinates": [[86.9, 27.9], [-180, -90]]},
+    "LineString": {"type": "LineString", "coordinates": [[86.9, 27.9], [87, 28]]},
+    "MultiLineString": {
+        "type": "MultiLineString",
+        "coordinates": [[[86.9, 27.9], [87, 28]], [[180, 90], [-180, -90]]],
+    },
+    "Polygon": {"type": "Polygon", "coordinates": [_RING]},
+    "MultiPolygon": {"type": "MultiPolygon", "coordinates": [[_RING], [_RING, _RING]]},
+    "GeometryCollection": {
+        "type": "GeometryCollection",
+        "geometries": [
+            {"type": "Point", "coordinates": [86.9, 27.9]},
+            {
+                "type": "GeometryCollection",
+                "geometries": [{"type": "Polygon", "coordinates": [_RING]}],
+            },
+        ],
+    },
+}
+
+
+@pytest.mark.parametrize("kind", sorted(_VALID_GEOMETRIES))
+def test_valid_geometry_of_each_type(kind):
+    s = SpatialBlock(geometry=_VALID_GEOMETRIES[kind])
+    assert s.geometry["type"] == kind
+
+
+@pytest.mark.parametrize(
+    ("geometry", "msg"),
+    [
+        ({"type": "Point", "coordinates": [999, 999]}, "longitude must be in [-180, 180]"),
+        ({"type": "Point", "coordinates": [86.9, 91]}, "latitude must be in [-90, 90]"),
+        ({"type": "Point"}, "a Point needs `coordinates`"),
+        ({"type": "Point", "coordinates": [float("nan"), 1.0]}, "must be finite"),
+        ({"type": "Point", "coordinates": [float("inf"), 1.0]}, "must be finite"),
+        ({"type": "Point", "coordinates": [True, 1.0]}, "must be a number, not True"),
+        ({"type": "Point", "coordinates": ["86.9", 1.0]}, "must be a number, not '86.9'"),
+        ({"type": "Point", "coordinates": [86.9]}, "array of 2 or 3 numbers"),
+        ({"type": "Point", "coordinates": [1, 2, 3, 4]}, "array of 2 or 3 numbers"),
+        ({"type": "LineString", "coordinates": [[86.9, 27.9]]}, "at least 2 positions"),
+        (
+            {"type": "Polygon", "coordinates": [_RING[:3] + [[86.5, 27.5]]]},
+            "a linear ring must be closed",
+        ),
+        ({"type": "Polygon", "coordinates": [_RING[1:]]}, "at least 4 positions"),
+        ({"type": "MultiPolygon", "coordinates": [[[[1, 2], [3, 4]]]]}, "at least 4"),
+        ({"type": "GeometryCollection"}, "needs `geometries`"),
+        ({"type": "Circle", "coordinates": [1, 2]}, "geometry.type must be one of"),
+        ({"type": "Point", "coordinates": [1, 2], "geometries": []}, "has no `geometries`"),
+    ],
+)
+def test_invalid_geometry_is_rejected(geometry, msg):
+    rejects(SpatialBlock, (), msg, geometry=geometry)
+
+
+def test_invalid_position_inside_a_nested_collection_is_rejected():
+    nested = {
+        "type": "GeometryCollection",
+        "geometries": [
+            {
+                "type": "GeometryCollection",
+                "geometries": [{"type": "Point", "coordinates": [200, 0]}],
+            }
+        ],
+    }
+    rejects(
+        SpatialBlock,
+        (),
+        "geometry.geometries[0].geometries[0].coordinates: longitude",
+        geometry=nested,
+    )
+
+
+# --- float hint for YAML 1.1 exponents -----------------------------------
+
+
+@pytest.mark.parametrize("text", ["1e-3", "1.0e3", "-2E5"])
+def test_exponent_string_hints_at_the_yaml_float_form(text):
+    rejects(Confidence, ("value",), "write floats with a dot, e.g. 1.0e-3", value=text, scale="p")
+
+
+def test_plain_string_number_gets_no_exponent_hint():
+    with pytest.raises(ValidationError) as exc:
+        Confidence(value="0.9", scale="p")
+    assert "1.0e-3" not in str(exc.value)
+    assert "must be a number, not a bool or str" in str(exc.value)

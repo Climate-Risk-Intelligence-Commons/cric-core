@@ -8,10 +8,12 @@ silently dropped.
 Rules enforced here:
 
 - Numbers are finite floats; ``bool`` and ``str`` are never coerced (ADR-0019).
-- Negative-case wording is closed: ``false``/``absent`` are not statuses, and
-  unknown is not negative (registry §6, Constitutional Rule 6).
-- A spatial block always carries a CRS; GeoJSON geometry requires WGS84 and
-  WGS84 coordinates are range-checked (ADR-0015).
+- ``NegativeCaseValue`` is the closed registry §6 vocabulary, in which unknown
+  is not negative (Constitutional Rule 6). It is not yet attached to any field.
+  ``false`` and ``absent`` are not epistemic statuses.
+- A spatial block always carries a CRS. Inline ``geometry`` must be a valid
+  RFC 7946 geometry and requires WGS84. Every WGS84 position is range-checked:
+  each geometry position, the centroid and the bbox corners (ADR-0015).
 - ``verified_at`` is a verbatim zoned-timestamp string (ADR-0021).
 - ``ProvenancePointer`` holds only plain lineage; transformation, software,
   agent-run and review detail lives on the ProvenanceRecord (ADR-0019
@@ -46,10 +48,19 @@ from cric_core.provenance import LicenceStatus
 from cric_core.relationships import RelationshipPredicate
 from cric_core.temporal import ValidTime, ZonedTimestamp
 
+# A number PyYAML (YAML 1.1) leaves as a string: an exponent with no dot or no
+# sign, such as ``1e-3`` or ``1.0e3``.
+_EXPONENT_STRING = re.compile(r"[-+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)[eE][-+]?[0-9]+")
+
 
 def _reject_bool_and_str(value: Any) -> Any:
     # Pydantic's lax float turns `true` into 1.0 and "0.9" into 0.9. A ValueError
     # (not TypeError) is what Pydantic reports as a ValidationError.
+    if isinstance(value, str) and _EXPONENT_STRING.fullmatch(value):
+        raise ValueError(
+            f"must be a number, not a bool or str: YAML 1.1 reads {value!r} as a "
+            "string; write floats with a dot, e.g. 1.0e-3"
+        )
     if isinstance(value, bool | str):
         raise ValueError("must be a number, not a bool or str")  # noqa: TRY004
     return value
@@ -151,6 +162,7 @@ class RelationshipEntry(_Block):
         return self
 
 
+_COLLECTION: Final = "GeometryCollection"
 _GEOMETRY_TYPES: Final = frozenset(
     {
         "Point",
@@ -159,17 +171,103 @@ _GEOMETRY_TYPES: Final = frozenset(
         "MultiLineString",
         "Polygon",
         "MultiPolygon",
-        "GeometryCollection",
+        _COLLECTION,
     }
 )
 _WGS84: Final = "EPSG:4326"
 
 
+# Pydantic reports a ValueError raised in a validator as a ValidationError, so
+# the type checks below raise ValueError, not TypeError.
+def _check_lon_lat(lon: float, lat: float, where: str = "") -> None:
+    if not -180.0 <= lon <= 180.0:
+        raise ValueError(f"{where}longitude must be in [-180, 180] for EPSG:4326")
+    if not -90.0 <= lat <= 90.0:
+        raise ValueError(f"{where}latitude must be in [-90, 90] for EPSG:4326")
+
+
+def _position(value: Any, where: str) -> list[float]:
+    """An RFC 7946 position: 2-3 finite numbers, longitude and latitude in range."""
+    if not isinstance(value, list) or not 2 <= len(value) <= 3:
+        raise ValueError(f"{where}: a position is an array of 2 or 3 numbers")
+    for n in value:
+        if isinstance(n, bool) or not isinstance(n, int | float):
+            raise ValueError(f"{where}: a coordinate must be a number, not {n!r}")  # noqa: TRY004
+        if not math.isfinite(n):
+            raise ValueError(f"{where}: a coordinate must be finite")
+    _check_lon_lat(value[0], value[1], f"{where}: ")
+    return value
+
+
+def _array(value: Any, where: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ValueError(f"{where}: must be an array")  # noqa: TRY004
+    return value
+
+
+def _positions(value: Any, where: str, minimum: int = 0) -> list[list[float]]:
+    out = [_position(p, f"{where}[{n}]") for n, p in enumerate(_array(value, where))]
+    if len(out) < minimum:
+        raise ValueError(f"{where}: needs at least {minimum} positions")
+    return out
+
+
+def _line(value: Any, where: str) -> None:
+    _positions(value, where, minimum=2)  # RFC 7946 §3.1.4
+
+
+def _polygon(value: Any, where: str) -> None:
+    for n, ring in enumerate(_array(value, where)):  # RFC 7946 §3.1.6
+        positions = _positions(ring, f"{where}[{n}]", minimum=4)
+        if positions[0] != positions[-1]:
+            raise ValueError(f"{where}[{n}]: a linear ring must be closed")
+
+
+def _check_geometry(geometry: Any, where: str = "geometry") -> None:
+    """Check one RFC 7946 geometry, recursing into a GeometryCollection."""
+    if not isinstance(geometry, dict):
+        raise ValueError(f"{where}: must be a GeoJSON geometry object")  # noqa: TRY004
+    kind = geometry.get("type")
+    if kind not in _GEOMETRY_TYPES:
+        raise ValueError(f"{where}.type must be one of {sorted(_GEOMETRY_TYPES)}")
+    if kind == _COLLECTION:
+        if "geometries" not in geometry:
+            raise ValueError(f"{where}: a GeometryCollection needs `geometries`")
+        if "coordinates" in geometry:
+            raise ValueError(f"{where}: a GeometryCollection has no `coordinates`")
+        for n, member in enumerate(_array(geometry["geometries"], f"{where}.geometries")):
+            _check_geometry(member, f"{where}.geometries[{n}]")
+        return
+    if "coordinates" not in geometry:
+        raise ValueError(f"{where}: a {kind} needs `coordinates`")
+    if "geometries" in geometry:
+        raise ValueError(f"{where}: a {kind} has no `geometries`")
+    coords, at = geometry["coordinates"], f"{where}.coordinates"
+    if kind == "Point":
+        _position(coords, at)
+    elif kind == "MultiPoint":
+        _positions(coords, at)
+    elif kind == "LineString":
+        _line(coords, at)
+    elif kind == "MultiLineString":
+        for n, line in enumerate(_array(coords, at)):
+            _line(line, f"{at}[{n}]")
+    elif kind == "Polygon":
+        _polygon(coords, at)
+    else:  # MultiPolygon
+        for n, polygon in enumerate(_array(coords, at)):
+            _polygon(polygon, f"{at}[{n}]")
+
+
 class SpatialBlock(_Block):
     """Spatial footprint (ADR-0019, ADR-0015).
 
-    ``geometry`` is the one mutable container in this module: a dict cannot be
-    frozen by Pydantic. Deeper GeoJSON validation is out of scope.
+    ``geometry`` is an RFC 7946 geometry in EPSG:4326: one of the seven
+    geometry types (a GeometryCollection may nest), each position 2-3 finite
+    numbers with longitude in [-180, 180] and latitude in [-90, 90], a
+    LineString of 2 or more positions, and closed Polygon rings of 4 or more.
+    Ring winding order is not checked. It is the one mutable container in this
+    module: a dict cannot be frozen by Pydantic.
     """
 
     geometry: dict[str, JsonValue] | None = None
@@ -184,29 +282,19 @@ class SpatialBlock(_Block):
     @model_validator(mode="after")
     def _check(self) -> Self:
         if self.geometry is not None:
-            if self.geometry.get("type") not in _GEOMETRY_TYPES:
-                raise ValueError(
-                    f"`geometry.type` must be one of {sorted(_GEOMETRY_TYPES)}"
-                )
             if self.crs != _WGS84:
                 raise ValueError(f"inline GeoJSON geometry requires crs {_WGS84}")
+            _check_geometry(self.geometry)
         # min_lon > max_lon is a box crossing the antimeridian (RFC 7946 §5).
         if self.bbox is not None and self.bbox[1] > self.bbox[3]:
             raise ValueError("`bbox` must satisfy min_lat <= max_lat")
         if self.crs == _WGS84:
             if self.centroid is not None:
-                self._check_lon_lat(*self.centroid)
+                _check_lon_lat(*self.centroid)
             if self.bbox is not None:
-                self._check_lon_lat(self.bbox[0], self.bbox[1])
-                self._check_lon_lat(self.bbox[2], self.bbox[3])
+                _check_lon_lat(self.bbox[0], self.bbox[1])
+                _check_lon_lat(self.bbox[2], self.bbox[3])
         return self
-
-    @staticmethod
-    def _check_lon_lat(lon: float, lat: float) -> None:
-        if not -180.0 <= lon <= 180.0:
-            raise ValueError("longitude must be in [-180, 180] for EPSG:4326")
-        if not -90.0 <= lat <= 90.0:
-            raise ValueError("latitude must be in [-90, 90] for EPSG:4326")
 
 
 class Confidence(_Block):

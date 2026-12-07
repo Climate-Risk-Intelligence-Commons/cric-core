@@ -13,7 +13,7 @@ acquisition:
 parents:
 - CRIC:core:source:01HZY3K7Q8M2N4P6R8T0V2W4X6
 integrity:
-  content_sha256: 2df08ae954d2bda8bd1e4b08c6fd068b262e8146f3215611a3b70c341795d14d
+  content_sha256: 217e969726da98bdc656c5d4ecb9518d418c4fa87880d28531ffa5429f79344a
   parent_hashes: []
 licensing:
   licence: open_redistribution

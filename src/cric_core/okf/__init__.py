@@ -10,21 +10,36 @@ Rules enforced here:
   ``!!python/object`` is refused, never run. It also refuses anchors and
   aliases (an alias bomb fails at once; :func:`dumps` never writes one),
   merge keys (``<<``) and repeated keys (ADR-0019).
-- No temporal value is coerced. In a CRICObject an unquoted date or year loads
-  as a YAML ``date`` or ``int`` and fails the strict temporal strings
-  (ADR-0021). In a ProvenanceRecord, whose Freeze Point 4 ``retrieved_at`` is
-  a lax ``datetime``, every datetime-typed field must be a YAML string and no
-  value anywhere may be a YAML ``date`` or ``datetime``. Other Pydantic
-  coercion is the models' own. OKF files quote every temporal value;
-  :func:`dumps` does so itself.
+- The frontmatter is at most 1 MiB and nests at most 64 levels. A
+  ``RecursionError`` or ``MemoryError`` while parsing or validating becomes an
+  :class:`OkfError`.
+- Temporal values. In a CRICObject every temporal value is a strict string
+  kept verbatim: an unquoted date or year loads as a YAML ``date`` or ``int``
+  and fails (ADR-0021). In a ProvenanceRecord, no value anywhere may be a YAML
+  ``date`` or ``datetime``, and every datetime-typed field (Freeze Point 4's
+  ``retrieved_at``) must be a quoted string in the ADR-0021 zoned-timestamp
+  grammar, so ``'0'``, ``'2024'`` and ``'2024-10-01'`` are refused. That
+  string is then parsed by the Freeze Point 4 model's ``datetime`` field: it
+  is not kept verbatim, :func:`dumps` may write an equal instant in another
+  form (``+00:00`` as ``Z``), and digits past microseconds are dropped.
+  Other Pydantic coercion is the models' own. :func:`dumps` quotes every
+  temporal value itself.
 - The loader dispatches on the file's ``type`` through the ``types`` map and
-  never falls back to a base class (ADR-0019). ``DataAsset`` is not a default
-  type: its URI and hash keys are a subtype contract outside Freeze Point 2.
+  never falls back to a base class (ADR-0019). Before validating, it checks
+  the whole map: each class declares ``type`` as ``Literal[name]`` with
+  default ``name`` (or is the core class of a core name) and has ``name`` in
+  its ``TYPE_SPECS``, and no two names share a domain (namespace, segment).
+  ``DataAsset`` is not a default type: its URI and hash keys are a subtype
+  contract outside Freeze Point 2.
 - A ``ProvenanceRecord`` file may carry no key, at any depth, outside the
-  fields of the record and its sub-models, and its ID must use the ``provenance_record`` segment: core segments
-  are reserved (ADR-0020 decision 4).
+  fields of the record and its sub-models, and its ID must use the
+  ``provenance_record`` segment: core segments are reserved (ADR-0020
+  decision 4). A free-form mapping (``transformation.parameters``) must be a
+  ``dict[str, JsonValue]`` of finite numbers, so ``!!set``, ``!!omap`` and
+  ``!!binary`` values are refused.
 - A set ``provenance.content_sha256`` must match the SHA-256 of the body, with
-  ``\\r\\n`` normalised to ``\\n``.
+  ``\\r\\n`` normalised to ``\\n``. :func:`dumps` checks it too, and raises
+  only :class:`OkfError`.
 - :func:`check_graph` applies the validation boundary of ADR-0019 Decision 3:
   references (a record's ``object_id`` included) must resolve, records must
   describe the object naming them, and
@@ -40,22 +55,24 @@ See ``decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md``,
 from __future__ import annotations
 
 import hashlib
+import math
 import types as _types
 import typing
 from collections import deque
 from collections.abc import Hashable, Iterable, Mapping
 from datetime import date
 from pathlib import Path
-from types import MappingProxyType
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
+from pydantic_core import PydanticSerializationError
 from yaml.constructor import ConstructorError
 
 from cric_core.identifiers import CricId, InvalidCricId
-from cric_core.objects import CRICObject, Entity, Observation, SourceObject
+from cric_core.objects import CORE_TYPE_CLASSES, CRICObject, Observation
 from cric_core.provenance import ProvenanceRecord
+from cric_core.temporal import ZonedTimestamp
 from cric_core.type_registry import CORE_TYPE_SPECS
 
 OKF_VERSION: Final = "0.1"
@@ -63,6 +80,8 @@ OKF_VERSION: Final = "0.1"
 _DELIMITER: Final = "---"
 _RECORD: Final = "ProvenanceRecord"
 _SOURCE: Final = "Source"
+MAX_FRONTMATTER_BYTES: Final = 1024 * 1024
+MAX_DEPTH: Final = 64
 
 Node = CRICObject | ProvenanceRecord
 
@@ -78,21 +97,26 @@ class OkfDocument(NamedTuple):
     body: str
 
 
-DEFAULT_TYPES: Final[Mapping[str, type[CRICObject]]] = MappingProxyType(
-    {"Entity": Entity, "Source": SourceObject, "Observation": Observation}
-)
+# The core classes, from the one map in cric_core.objects.base.
+DEFAULT_TYPES: Final[Mapping[str, type[CRICObject]]] = CORE_TYPE_CLASSES
 
 
 _MERGE_TAG: Final = "tag:yaml.org,2002:merge"
 
 
 class _OkfLoader(yaml.SafeLoader):
-    """``SafeLoader`` that also refuses anchors, aliases, merge keys and
-    repeated keys."""
+    """``SafeLoader`` that also refuses anchors, aliases, merge keys, repeated
+    keys and nesting deeper than ``MAX_DEPTH``."""
+
+    _depth = 0
 
     def compose_node(self, parent: Any, index: Any) -> Any:
         event = self.peek_event()
         mark: Any = event.start_mark
+        if self._depth >= MAX_DEPTH:
+            raise ConstructorError(
+                None, None, f"YAML nests deeper than {MAX_DEPTH} levels", mark
+            )
         if isinstance(event, yaml.AliasEvent):
             raise ConstructorError(
                 None, None, f"YAML alias *{event.anchor} is not allowed", mark
@@ -105,7 +129,11 @@ class _OkfLoader(yaml.SafeLoader):
                 f"YAML anchor &{anchor} is not allowed (no alias may refer to it)",
                 mark,
             )
-        return super().compose_node(parent, index)
+        self._depth += 1
+        try:
+            return super().compose_node(parent, index)
+        finally:
+            self._depth -= 1
 
     def construct_mapping(self, node: Any, deep: bool = False) -> Any:
         seen: set[Any] = set()
@@ -142,8 +170,63 @@ def _split(text: str) -> tuple[str, str]:
     raise OkfError("the frontmatter is not closed by a '---' line")
 
 
+def _check_types(types: Mapping[str, type[CRICObject]]) -> None:
+    """Check that each class in a loader map is bound to its name.
+
+    A class is bound to ``name`` if ``name`` is in its ``TYPE_SPECS`` and it
+    declares ``type`` as ``Literal[name]`` with default ``name``. A core class
+    (``Entity``) is bound to its own core name, though its ``type`` is open
+    for subclasses to narrow. No two names may share a domain (namespace,
+    segment) pair. Raises :class:`OkfError`.
+    """
+    pairs: dict[tuple[str, str], str] = {}
+    for name, cls in types.items():
+        if not (isinstance(cls, type) and issubclass(cls, CRICObject)):
+            raise OkfError(f"type map: {name!r} maps to {cls!r}, not a CRICObject class")
+        if name not in cls.TYPE_SPECS:
+            raise OkfError(
+                f"type map: {cls.__name__} does not register {name!r} in its TYPE_SPECS"
+            )
+        field = cls.model_fields.get("type")
+        bound = field is not None and (
+            typing.get_origin(field.annotation) is Literal
+            and typing.get_args(field.annotation) == (name,)
+            and field.default == name
+        )
+        if not bound and CORE_TYPE_CLASSES.get(name) is not cls:
+            raise OkfError(
+                f"type map: {cls.__name__} is not bound to {name!r}: it must "
+                f"declare `type: Literal[{name!r}] = {name!r}`"
+            )
+        spec = cls.TYPE_SPECS[name]
+        if spec.namespace is None:
+            continue
+        pair = (spec.namespace, spec.id_segment)
+        if pair in pairs:
+            raise OkfError(
+                f"type map: {pairs[pair]!r} and {name!r} both claim "
+                f"namespace/segment {pair!r}"
+            )
+        pairs[pair] = name
+
+
 def _load(text: str, types: Mapping[str, type[CRICObject]]) -> OkfDocument:
+    try:
+        return _load_unguarded(text, types)
+    except (RecursionError, MemoryError) as exc:
+        raise OkfError(
+            f"the frontmatter is too large or too deep to load: {type(exc).__name__}"
+        ) from exc
+
+
+def _load_unguarded(text: str, types: Mapping[str, type[CRICObject]]) -> OkfDocument:
+    _check_types(types)
     raw, body = _split(text)
+    size = len(raw.encode("utf-8"))
+    if size > MAX_FRONTMATTER_BYTES:
+        raise OkfError(
+            f"the frontmatter is {size} bytes; the limit is {MAX_FRONTMATTER_BYTES}"
+        )
     try:
         data = yaml.load(raw, Loader=_OkfLoader)  # a SafeLoader subclass
     except yaml.YAMLError as exc:
@@ -174,18 +257,21 @@ def _load(text: str, types: Mapping[str, type[CRICObject]]) -> OkfDocument:
         except ValidationError as exc:
             raise OkfError(f"invalid {type_name}: {exc}") from exc
 
-    if isinstance(node, CRICObject):
-        expected = node.provenance.content_sha256
-        if expected is not None:
-            actual = hashlib.sha256(
-                body.replace("\r\n", "\n").encode("utf-8")
-            ).hexdigest()
-            if actual != expected:
-                raise OkfError(
-                    f"body SHA-256 {actual} does not match "
-                    f"provenance.content_sha256 {expected}"
-                )
+    _check_body_hash(node, body)
     return OkfDocument(node, body)
+
+
+def _check_body_hash(node: Node, body: str) -> None:
+    if not isinstance(node, CRICObject):
+        return
+    expected = node.provenance.content_sha256
+    if expected is None:
+        return
+    actual = hashlib.sha256(body.replace("\r\n", "\n").encode("utf-8")).hexdigest()
+    if actual != expected:
+        raise OkfError(
+            f"body SHA-256 {actual} does not match provenance.content_sha256 {expected}"
+        )
 
 
 def _models_in(annotation: Any) -> list[type[BaseModel]]:
@@ -203,9 +289,26 @@ def _is_datetime(annotation: Any) -> bool:
     return any(_is_datetime(arg) for arg in typing.get_args(annotation))
 
 
-def _check_record_keys(model: type[BaseModel], data: Mapping[Any, Any], path: str) -> None:
+def _is_free_form(annotation: Any) -> bool:
+    """Whether a field annotation is (or includes) a free-form ``dict``."""
+    if typing.get_origin(annotation) is dict or annotation is dict:
+        return True
+    return any(_is_free_form(arg) for arg in typing.get_args(annotation))
+
+
+_ZONED: Final = TypeAdapter(ZonedTimestamp)
+_JSON_OBJECT: Final = TypeAdapter(dict[str, JsonValue])
+
+
+def _check_record_keys(
+    model: type[BaseModel],
+    data: Mapping[Any, Any],
+    path: str,
+    free_form: list[tuple[str, Any]],
+) -> None:
     """Reject unknown keys at any depth, and datetime fields that are not
-    strings. The Freeze Point 4 models neither forbid extras nor are strict."""
+    zoned-timestamp strings. The Freeze Point 4 models neither forbid extras
+    nor are strict. Free-form mappings are collected into ``free_form``."""
     fields = model.model_fields
     known = set(fields) | {f.alias for f in fields.values() if f.alias}
     extra = sorted(f"{path}{key}" for key in map(str, data) if key not in known)
@@ -216,14 +319,24 @@ def _check_record_keys(model: type[BaseModel], data: Mapping[Any, Any], path: st
         if key not in data or data[key] is None:
             continue
         value = data[key]
-        if _is_datetime(field.annotation) and not isinstance(value, str):
-            raise OkfError(
-                f"ProvenanceRecord {path}{key} must be a quoted YAML string, "
-                f"got {type(value).__name__} {value!r}"
-            )
-        if isinstance(value, Mapping):
+        if _is_datetime(field.annotation):
+            if not isinstance(value, str):
+                raise OkfError(
+                    f"ProvenanceRecord {path}{key} must be a quoted YAML string, "
+                    f"got {type(value).__name__} {value!r}"
+                )
+            try:
+                _ZONED.validate_python(value)
+            except ValidationError as exc:
+                raise OkfError(
+                    f"ProvenanceRecord {path}{key} must be a zoned timestamp "
+                    f"(ADR-0021), got {value!r}: {exc.errors()[0]['msg']}"
+                ) from exc
+        if _is_free_form(field.annotation):
+            free_form.append((f"{path}{key}", value))
+        elif isinstance(value, Mapping):
             for sub in _models_in(field.annotation):
-                _check_record_keys(sub, value, f"{path}{key}.")
+                _check_record_keys(sub, value, f"{path}{key}.", free_form)
 
 
 def _no_yaml_timestamps(value: Any, path: str) -> None:
@@ -240,9 +353,32 @@ def _no_yaml_timestamps(value: Any, path: str) -> None:
             _no_yaml_timestamps(item, f"{path}[{n}].")
 
 
+def _check_json_object(path: str, value: Any) -> None:
+    """A free-form record mapping must be ``dict[str, JsonValue]`` with finite
+    numbers, so that it dumps and loads back unchanged."""
+    try:
+        _JSON_OBJECT.validate_python(value, strict=True)
+    except ValidationError as exc:
+        raise OkfError(
+            f"ProvenanceRecord {path} must be a JSON object (dict[str, JsonValue]): {exc}"
+        ) from exc
+    stack: list[Any] = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, float) and not math.isfinite(item):
+            raise OkfError(f"ProvenanceRecord {path} holds a non-finite number")
+        if isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+
+
 def _load_record(data: dict[Any, Any]) -> ProvenanceRecord:
-    _check_record_keys(ProvenanceRecord, data, "")
+    free_form: list[tuple[str, Any]] = []
+    _check_record_keys(ProvenanceRecord, data, "", free_form)
     _no_yaml_timestamps(data, "")
+    for path, value in free_form:
+        _check_json_object(path, value)
     segment = CORE_TYPE_SPECS[_RECORD].id_segment
     record_id = data.get("id")
     try:
@@ -282,14 +418,28 @@ def load_file(
 
 
 def dumps(doc: OkfDocument) -> str:
-    """Write one OKF document; :func:`loads` reads it back to an equal one."""
-    data = {
-        "okf_version": OKF_VERSION,
-        **doc.node.model_dump(
-            mode="json", by_alias=True, exclude_none=True, exclude_defaults=False
-        ),
-    }
-    frontmatter = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    """Write one OKF document; :func:`loads` reads it back to an equal one.
+
+    Raises :class:`OkfError`, never another exception, for a document that
+    could not load back: a body that does not match a set
+    ``provenance.content_sha256``, or a record whose free-form mapping is not
+    a JSON object.
+    """
+    _check_body_hash(doc.node, doc.body)
+    node = doc.node
+    transformation = node.transformation if isinstance(node, ProvenanceRecord) else None
+    if transformation is not None and transformation.parameters is not None:
+        _check_json_object("transformation.parameters", transformation.parameters)
+    try:
+        data = {
+            "okf_version": OKF_VERSION,
+            **node.model_dump(
+                mode="json", by_alias=True, exclude_none=True, exclude_defaults=False
+            ),
+        }
+        frontmatter = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    except (PydanticSerializationError, yaml.YAMLError, ValueError, TypeError) as exc:
+        raise OkfError(f"cannot dump {node.type} {node.id}: {exc}") from exc
     return f"{_DELIMITER}\n{frontmatter}{_DELIMITER}\n{doc.body}"
 
 
@@ -322,6 +472,13 @@ def check_graph(docs: Iterable[OkfDocument]) -> list[GraphProblem]:
     Problem kinds: ``duplicate_id``, ``missing_record``,
     ``record_object_mismatch``, ``dangling_reference``, ``lineage_cycle`` and
     ``lineage_unrooted``. The result is sorted by ``(node_id, kind)``.
+
+    Known gaps, left as follow-ups:
+
+    - ``Observation.source`` must resolve, but the node it names is not checked
+      to be a Source.
+    - A record whose ``object_id`` names a loaded object that does not list the
+      record in ``provenance.record_ids`` is not reported.
     """
     found: list[GraphProblem] = []
     nodes: dict[str, Node] = {}
@@ -470,6 +627,8 @@ def _reaching(targets: set[str], edges: Mapping[str, list[str]]) -> set[str]:
 
 __all__ = [
     "DEFAULT_TYPES",
+    "MAX_DEPTH",
+    "MAX_FRONTMATTER_BYTES",
     "OKF_VERSION",
     "GraphProblem",
     "Node",

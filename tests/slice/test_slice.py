@@ -2,8 +2,9 @@
 
 Loads a Source, a test-only ``GlacialLake``, a lake-area Observation and the
 two ProvenanceRecords that describe them, and checks the loaded graph. This is
-the Phase 1 exit criterion: canonical OKF nodes validate. The ``cryosphere``
-IDs are test-only and mint nothing (ADR-0020 decision 6, ruling AW).
+the first OKF slice, validated end to end; it is not by itself the Phase 1
+exit criterion (ADR-0008). The ``cryosphere`` IDs are test-only and mint
+nothing (ADR-0020 decision 6, ruling AW).
 
 Each negative test mutates a copy of one fixture's text in memory and asserts
 the specific failure. See ADR-0019, ADR-0020 and ADR-0021.
@@ -11,18 +12,24 @@ the specific failure. See ADR-0019, ADR-0020 and ADR-0021.
 
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
+from typing import ClassVar, Literal
 
 import jsonschema
 import pytest
 import yaml
 
+from cric_core.objects import Entity
 from cric_core.okf import OkfDocument, OkfError, check_graph, dumps, load_file, loads
 from cric_core.provenance import ProvenanceRecord
+from cric_core.type_registry import CORE_TYPE_SPECS, TypeSpec, extension_type
 
-from .glacial_lake import SLICE_TYPES, LakeClassification
+from .glacial_lake import SLICE_TYPES, GlacialLake, LakeClassification
 
 FIX = Path(__file__).parent / "fixtures"
+SCHEMAS = Path(__file__).resolve().parents[2] / "schemas"
 
 P = "01HZY3K7Q8M2N4P6R8T0V2W4"
 S = f"CRIC:core:source:{P}X6"
@@ -50,6 +57,11 @@ def text(name: str) -> str:
 def _obs_hash() -> str:
     body = text(OBS).split("---\n", 2)[2]
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+# The record's integrity hash is of the acquired source content (ADR-0011 D4),
+# an illustrative value, not the Observation body's hash.
+ACQUIRED_SHA256 = "217e969726da98bdc656c5d4ecb9518d418c4fa87880d28531ffa5429f79344a"
 
 
 def mutate(name: str, *swaps: tuple[str, str]) -> str:
@@ -100,19 +112,47 @@ def test_every_fixture_file_is_its_own_dump():
         assert dumps(load_file(p, SLICE_TYPES)) == p.read_text(encoding="utf-8"), p.name
 
 
+def _fixture_json(p: Path) -> dict:
+    raw = yaml.safe_load(p.read_text().split("---\n", 2)[1])
+    raw.pop("okf_version")
+    return json.loads(json.dumps(raw, default=str))
+
+
 def test_every_fixture_matches_its_exported_json_schema():
     for p in sorted(FIX.glob("*.md")):
-        raw = yaml.safe_load(p.read_text().split("---\n", 2)[1])
-        raw.pop("okf_version")
+        raw = _fixture_json(p)
         cls = (
             ProvenanceRecord
             if raw["type"] == "ProvenanceRecord"
             else SLICE_TYPES[raw["type"]]
         )
-        jsonschema.validate(
-            json.loads(json.dumps(raw, default=str)),
-            cls.model_json_schema(by_alias=True),
-        )
+        jsonschema.validate(raw, cls.model_json_schema(by_alias=True))
+
+
+def test_every_core_fixture_matches_its_committed_schema_file():
+    # The published files, not freshly generated ones. GlacialLake is a
+    # test-only class with no committed schema.
+    committed = {
+        "Source": "SourceObject",
+        "Observation": "Observation",
+        "ProvenanceRecord": "ProvenanceRecord",
+    }
+    checked = []
+    for p in sorted(FIX.glob("*.md")):
+        raw = _fixture_json(p)
+        name = committed.get(raw["type"])
+        if name is None:
+            continue
+        schema = json.loads((SCHEMAS / f"{name}.schema.json").read_text(encoding="utf-8"))
+        jsonschema.validate(raw, schema)
+        checked.append(p.name)
+    assert sorted(checked) == sorted([SOURCE, OBS, LAKE_REC, OBS_REC])
+
+
+def test_record_integrity_hash_is_not_the_observation_body_hash():
+    record = next(d.node for d in load_all() if d.node.id == RO)
+    assert record.integrity.content_sha256 == ACQUIRED_SHA256
+    assert ACQUIRED_SHA256 != _obs_hash()
 
 
 def test_unknown_classification_survives_round_trip():  # Rule 6
@@ -163,10 +203,7 @@ def test_observation_record_with_only_a_uri_and_no_hash_is_rejected():  # FP4, p
     bad = mutate(
         OBS_REC,
         (f"  node_ids:\n  - {S}\n", ""),
-        (
-            f"  content_sha256: {_obs_hash()}\n",
-            "",
-        ),
+        (f"  content_sha256: {ACQUIRED_SHA256}\n", ""),
     )
     with pytest.raises(
         OkfError, match="content_sha256 is required when source has only uris"
@@ -294,3 +331,57 @@ def test_no_temporal_field_marks_inference():
     flagged = _INFERRED_START + "        inferred: true\n"
     with pytest.raises(OkfError, match=r"inferred\n.*Extra inputs are not permitted"):
         graph(_inferred_pair(flagged))
+
+
+# --- the loader's type map binds each class to its name (DJ) -------------
+
+
+class _WeakLake(Entity):
+    """An Entity subclass that registers GlacialLake but drops its fields."""
+
+    TYPE_SPECS: ClassVar[Mapping[str, TypeSpec]] = MappingProxyType(
+        {
+            **CORE_TYPE_SPECS,
+            **dict([extension_type("GlacialLake", "cryosphere", "glacial_lake")]),
+        }
+    )
+
+
+class _Moraine(Entity):
+    """Claims the lake's (namespace, segment) under another name."""
+
+    TYPE_SPECS: ClassVar[Mapping[str, TypeSpec]] = MappingProxyType(
+        {
+            **CORE_TYPE_SPECS,
+            **dict([extension_type("Moraine", "cryosphere", "glacial_lake")]),
+        }
+    )
+
+    type: Literal["Moraine"] = "Moraine"
+
+
+def test_weaker_entity_bound_to_glacial_lake_is_refused():  # Codex finding 3
+    weak = {**SLICE_TYPES, "GlacialLake": _WeakLake}
+    unclassified = mutate(LAKE, ("classification:\n- unknown\n", ""))
+    with pytest.raises(OkfError, match="_WeakLake is not bound to 'GlacialLake'"):
+        loads(unclassified, weak)
+
+
+def test_two_names_claiming_one_namespace_segment_are_refused():
+    types = {**SLICE_TYPES, "Moraine": _Moraine}
+    with pytest.raises(
+        OkfError,
+        match=r"'GlacialLake' and 'Moraine' both claim namespace/segment "
+        r"\('cryosphere', 'glacial_lake'\)",
+    ):
+        loads(text(LAKE), types)
+
+
+def test_the_slice_type_map_is_bound():
+    assert loads(text(LAKE), SLICE_TYPES).node.__class__ is GlacialLake
+
+
+def test_yaml_exponent_value_gets_a_float_hint():
+    bad = mutate(OBS, ("value: 1.23\n", "value: 1e-3\n"))
+    with pytest.raises(OkfError, match=r"write floats with a dot, e\.g\. 1\.0e-3"):
+        loads(bad, SLICE_TYPES)

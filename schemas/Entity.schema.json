@@ -1,4 +1,5 @@
 {
+  "$comment": "This schema covers structure and key closure only. The Pydantic models in cric_core are the authority: temporal grammar and ordering, CRIC ID format, type ownership, lineage and every cross-field rule are enforced there, not here, so a schema-valid document can still be invalid (ADR-0019).",
   "$defs": {
     "Confidence": {
       "additionalProperties": false,
@@ -530,7 +531,7 @@
     },
     "SpatialBlock": {
       "additionalProperties": false,
-      "description": "Spatial footprint (ADR-0019, ADR-0015).\n\n``geometry`` is the one mutable container in this module: a dict cannot be\nfrozen by Pydantic. Deeper GeoJSON validation is out of scope.",
+      "description": "Spatial footprint (ADR-0019, ADR-0015).\n\n``geometry`` is an RFC 7946 geometry in EPSG:4326: one of the seven\ngeometry types (a GeometryCollection may nest), each position 2-3 finite\nnumbers with longitude in [-180, 180] and latitude in [-90, 90], a\nLineString of 2 or more positions, and closed Polygon rings of 4 or more.\nRing winding order is not checked. It is the one mutable container in this\nmodule: a dict cannot be frozen by Pydantic.",
       "properties": {
         "administrative_units": {
           "default": [],

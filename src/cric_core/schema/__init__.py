@@ -14,7 +14,9 @@ enforced in Python only, and the Pydantic models are the authority:
 - every ``model_validator`` cross-field check.
 
 A schema-valid document can therefore still fail Pydantic validation or
-``check_graph``; never treat the schema as a validator of record.
+``check_graph``; never treat the schema as a validator of record. Each
+exported file says so itself, in a top-level ``$comment``; Observation's also
+says its subtype keys are provisional (open question D40).
 
 Pydantic drift: a pydantic upgrade can change the generated schemas and turn
 the Schema freshness check red. When that happens, regenerate in the same
@@ -44,14 +46,40 @@ EXPORTED: Final[tuple[type[BaseModel], ...]] = (
     ProvenanceRecord,
 )
 
-__all__ = ["EXPORTED", "export_schemas", "main", "write_schemas"]
+__all__ = ["COMMENT", "EXPORTED", "export_schemas", "main", "write_schemas"]
+
+COMMENT: Final = (
+    "This schema covers structure and key closure only. The Pydantic models in "
+    "cric_core are the authority: temporal grammar and ordering, CRIC ID format, "
+    "type ownership, lineage and every cross-field rule are enforced there, not "
+    "here, so a schema-valid document can still be invalid (ADR-0019)."
+)
+_OBSERVATION_COMMENT: Final = (
+    " The Observation subtype keys (value, unit, uncertainty, variable, method, "
+    "quality) are provisional and not frozen (open question D40)."
+)
+
+
+_RECORD_COMMENT: Final = (
+    " The Freeze Point 4 ProvenanceRecord model does not close its keys, so this "
+    "schema leaves them open; the OKF loader (cric_core.okf) rejects unknown "
+    "record keys."
+)
+
+
+def _comment(cls: type[BaseModel]) -> str:
+    extra = {Observation: _OBSERVATION_COMMENT, ProvenanceRecord: _RECORD_COMMENT}
+    return COMMENT + extra.get(cls, "")
 
 
 def export_schemas() -> dict[str, str]:
     """Return ``{filename: schema text}`` for every exported model."""
     return {
         f"{cls.__name__}.schema.json": json.dumps(
-            cls.model_json_schema(by_alias=True, mode="validation"),
+            {
+                "$comment": _comment(cls),
+                **cls.model_json_schema(by_alias=True, mode="validation"),
+            },
             indent=2,
             sort_keys=True,
         )

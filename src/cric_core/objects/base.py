@@ -24,7 +24,10 @@ Rules enforced here:
 - A Source may still carry ``parent_nodes`` and ``record_ids``: a lineage path
   stops at the first Source, so nothing forbids it.
 - A Source has no ``uris`` or ``publisher`` key: the PRD gives ``Source``
-  neither attribute; the provider is on the ProvenanceRecord's ``source``.
+  neither attribute; the provider is on the ProvenanceRecord's ``source``. A
+  ``SourceObject`` subclass that declares either is refused when it is defined.
+- ``CORE_TYPE_CLASSES`` maps each core type that has a class to that class;
+  the OKF loader's default type map is this mapping.
 - An Observation's time is ``temporal.observation_time`` and must state
   something: an empty block asserts nothing (ADR-0021) and is rejected.
 
@@ -126,7 +129,7 @@ class CRICObject(BaseModel):
                 "CRICObject is not instantiated directly; construct a typed subclass"
             )
         if self.type in CORE_TYPE_SPECS:
-            owner = _CORE_TYPE_CLASSES.get(self.type)
+            owner = CORE_TYPE_CLASSES.get(self.type)
             if owner is None:
                 raise ValueError(
                     f"core type {self.type!r} has no class yet and cannot be "
@@ -157,10 +160,33 @@ class Entity(CRICObject):
     """A core ``Entity``; no fields beyond the base."""
 
 
+_SOURCE_FORBIDDEN: Final = frozenset({"uris", "publisher"})
+
+
 class SourceObject(CRICObject):
-    """A core ``Source``: the base fields only, and exempt from the lineage minimum."""
+    """A core ``Source``: the base fields only, and exempt from the lineage minimum.
+
+    A subclass may add fields, but never ``uris`` or ``publisher`` (ADR-0019):
+    defining one that does raises ``TypeError``.
+    """
 
     type: Literal["Source"] = "Source"
+
+    @classmethod
+    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
+        super().__pydantic_init_subclass__(**kwargs)
+        declared = {
+            key
+            for name, field in cls.model_fields.items()
+            for key in (name, field.alias, field.validation_alias)
+            if isinstance(key, str)
+        }
+        forbidden = sorted(declared & _SOURCE_FORBIDDEN)
+        if forbidden:
+            raise TypeError(
+                f"{cls.__name__}: a Source may not declare {forbidden}; the PRD "
+                "gives Source neither attribute (ADR-0019)"
+            )
 
 
 class ValueUncertainty(BaseModel):
@@ -180,6 +206,12 @@ class ValueUncertainty(BaseModel):
 
 class Observation(CRICObject):
     """A core ``Observation`` (Core-Ontology ``:171-185``).
+
+    Provisional, not frozen: the subtype keys ``value``, ``unit``,
+    ``uncertainty``, ``variable``, ``method`` and ``quality`` are not part of
+    Freeze Point 2 and may change before Phase 2 consumes them (open question
+    D40: categorical or qualitative values, and the coverage meaning of
+    ``uncertainty``). The base keys are frozen.
 
     ``uncertainty`` is a subtype key for measurement uncertainty (ADR-0019).
     The observation time is ``temporal.observation_time``, not a subtype key.
@@ -223,7 +255,7 @@ class Observation(CRICObject):
 
 # Each core type name is constructed only through its own class (and that
 # class's subclasses). A core type absent here has no class yet.
-_CORE_TYPE_CLASSES: Final[Mapping[str, type[CRICObject]]] = MappingProxyType(
+CORE_TYPE_CLASSES: Final[Mapping[str, type[CRICObject]]] = MappingProxyType(
     {
         "Entity": Entity,
         "Source": SourceObject,

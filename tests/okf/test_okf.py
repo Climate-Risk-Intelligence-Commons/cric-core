@@ -292,7 +292,14 @@ def test_body_edited_after_hashing():
     node = make_observation(
         provenance={"record_ids": [R], "content_sha256": digest}
     )
-    rejects(dumps(doc(node, BODY + "edited\n")), "content_sha256")
+    rejects(dumps(doc(node, BODY)) + "edited\n", "content_sha256")
+
+
+def test_dumps_refuses_a_body_that_does_not_match_its_hash():
+    digest = hashlib.sha256(BODY.encode("utf-8")).hexdigest()
+    node = make_observation(provenance={"record_ids": [R], "content_sha256": digest})
+    with pytest.raises(OkfError, match="does not match provenance.content_sha256"):
+        dumps(doc(node, BODY + "edited\n"))
 
 
 # --- check_graph: references and records ------------------------------------
@@ -551,3 +558,149 @@ def test_orphan_record_object_id():
     result = check_graph([doc(make_source()), doc(rec)])
     assert problems(result) == [(R, "dangling_reference")]
     assert "object_id" in result[0].detail and UNKNOWN in result[0].detail
+
+
+# --- PR 5 final review: record datetimes, free-form mappings, limits -------
+
+
+def test_default_types_is_the_core_class_map():
+    from cric_core.objects import CORE_TYPE_CLASSES
+
+    assert DEFAULT_TYPES is CORE_TYPE_CLASSES
+    assert dict(DEFAULT_TYPES) == {
+        "Entity": Entity,
+        "Source": SourceObject,
+        "Observation": Observation,
+    }
+
+
+@pytest.mark.parametrize("value", ["0", "2024", "1727740800", "2024-10-01"])
+def test_record_retrieved_at_must_be_a_zoned_timestamp(value):  # Codex finding 4
+    text = record_text(**{"'2026-09-05T10:00:00Z'": f"'{value}'"})
+    rejects(text, "acquisition.retrieved_at must be a zoned timestamp", repr(value))
+
+
+def test_record_retrieved_at_without_a_zone_is_rejected():
+    text = record_text(**{"'2026-09-05T10:00:00Z'": "'2026-09-05T10:00:00'"})
+    rejects(text, "must be a zoned timestamp", "requires a zoned timestamp")
+
+
+def test_record_retrieved_at_with_an_offset_loads():
+    text = record_text(**{"'2026-09-05T10:00:00Z'": "'2026-09-05T15:45:00+05:45'"})
+    assert loads(text).node.acquisition.retrieved_at.isoformat() == "2026-09-05T15:45:00+05:45"
+
+
+@pytest.mark.parametrize(
+    ("yaml_value", "reason"),
+    [
+        ("!!set {B3: null, B8: null}", "input_type=set"),
+        ("!!omap [{a: 1}, {b: 2}]", "input_type=tuple"),
+        ("!!binary aGVsbG8=", "input_type=bytes"),
+        ("!!binary /w==", "input_type=bytes"),
+        (".nan", "non-finite number"),
+    ],
+)
+def test_record_parameters_must_be_a_json_object(yaml_value, reason):
+    text = record_text(
+        parents=f"transformation:\n  parameters:\n    bands: {yaml_value}\nparents"
+    )
+    rejects(text, "transformation.parameters", reason)
+
+
+def test_record_parameters_with_a_non_string_key_is_rejected():
+    text = record_text(parents="transformation:\n  parameters:\n    1: x\nparents")
+    rejects(text, "transformation.parameters must be a JSON object", "valid string")
+
+
+def test_dumps_refuses_parameters_that_are_not_json():
+    rec = ProvenanceRecord(
+        **{
+            **make_record().model_dump(),
+            "transformation": {"parameters": {"raw": b"\xff", "bands": {"B3"}}},
+        }
+    )
+    with pytest.raises(OkfError, match="transformation.parameters must be a JSON object"):
+        dumps(doc(rec))
+
+
+def test_json_parameters_round_trip():
+    text = record_text(
+        parents="transformation:\n  parameters:\n    bands: [B3, B8]\n"
+        "    scale: 1.0e-3\n    nested: {k: null}\nparents"
+    )
+    loaded = loads(text)
+    assert loaded.node.transformation.parameters == {
+        "bands": ["B3", "B8"],
+        "scale": 0.001,
+        "nested": {"k": None},
+    }
+    assert loads(dumps(loaded)) == loaded
+
+
+def _nested(depth):
+    return "x: " + "[" * depth + "]" * depth + "\n"
+
+
+def test_deep_flow_sequence_fails_fast():  # Codex finding 5: 1,100 deep
+    start = time.monotonic()
+    rejects(frontmatter(_nested(1100)), "nests deeper than 64 levels")
+    assert time.monotonic() - start < 1.0
+
+
+def test_deep_block_sequence_fails_fast():
+    start = time.monotonic()
+    rejects(frontmatter("x:\n" + "- " * 1100 + "y\n"), "nests deeper than 64 levels")
+    assert time.monotonic() - start < 1.0
+
+
+def test_nesting_at_the_limit_parses():
+    # The root mapping is level 1, so 63 nested sequences reach level 64.
+    rejects(frontmatter(_nested(63)), "okf_version must be")
+    rejects(frontmatter(_nested(64)), "nests deeper than 64 levels")
+
+
+def test_oversized_frontmatter_is_rejected():
+    big = "title: " + "a" * (1024 * 1024) + "\n"
+    rejects(frontmatter(big), "the limit is 1048576")
+
+
+def test_recursion_error_becomes_okf_error(monkeypatch):
+    from cric_core import okf
+
+    def boom(*args, **kwargs):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(okf.yaml, "load", boom)
+    rejects(obs_text(), "too large or too deep", "RecursionError")
+
+
+def test_memory_error_becomes_okf_error(monkeypatch):
+    from cric_core import okf
+
+    def boom(*args, **kwargs):
+        raise MemoryError
+
+    text = obs_text()
+    monkeypatch.setattr(okf.Observation, "model_validate", boom)
+    rejects(text, "too large or too deep", "MemoryError")
+
+
+# --- the loader's type map is checked before validation (DJ) -------------
+
+
+def test_type_map_entry_that_is_not_a_cricobject_class():
+    rejects(obs_text(), "not a CRICObject class", types={**DEFAULT_TYPES, "X": dict})
+
+
+def test_type_map_entry_bound_to_the_wrong_name():
+    # Source's class is bound to 'Source', not to 'Entity'.
+    rejects(
+        obs_text(),
+        "SourceObject does not register 'Thing'",
+        types={**DEFAULT_TYPES, "Thing": SourceObject},
+    )
+    rejects(
+        obs_text(),
+        "SourceObject is not bound to 'Entity'",
+        types={**DEFAULT_TYPES, "Entity": SourceObject},
+    )

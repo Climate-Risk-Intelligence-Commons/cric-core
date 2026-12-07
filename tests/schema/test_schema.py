@@ -107,3 +107,22 @@ def test_committed_schemas_match_export() -> None:
     root = Path(__file__).resolve().parents[2] / "schemas"
     on_disk = {p.name: p.read_text(encoding="utf-8") for p in root.glob("*.schema.json")}
     assert on_disk == export_schemas()
+
+
+def test_every_schema_states_its_scope_in_a_comment() -> None:
+    for name, text in export_schemas().items():
+        comment = json.loads(text)["$comment"]
+        assert "structure and key closure only" in comment, name
+        assert "Pydantic models in cric_core are the authority" in comment, name
+
+
+def test_observation_schema_says_its_subtype_keys_are_provisional() -> None:
+    comment = json.loads(export_schemas()["Observation.schema.json"])["$comment"]
+    assert "provisional and not frozen (open question D40)" in comment
+    entity = json.loads(export_schemas()["Entity.schema.json"])["$comment"]
+    assert "provisional" not in entity
+
+
+def test_record_schema_says_its_keys_are_open() -> None:
+    comment = json.loads(export_schemas()["ProvenanceRecord.schema.json"])["$comment"]
+    assert "leaves them open" in comment

@@ -73,7 +73,7 @@ TEMPLATE = """\
 - **{ratified_count} of {total_fp} Architecture Freeze Points ratified** (a `decisions/`
   entry whose Status line is `Accepted` and names an Architecture Freeze Point).
 - **{module_count} module(s) shipped** under `src/cric_core/`: {module_list}.
-- **Phase 1 exit criterion (canonical OKF nodes validate):** {slice_state}
+- **First OKF slice (Source, Entity extension, Observation, 2 provenance records) validates end to end:** {slice_state}
 <!-- BUILD-STATUS:END -->"""
 
 
@@ -107,7 +107,9 @@ def derive_test_count(repo_root: Path) -> int:
 
 
 def derive_slice_state(repo_root: Path) -> str:
-    """Report the Phase 1 exit criterion: ``met`` or ``not met``.
+    """Report whether the first OKF slice validates: ``met`` or ``not met``.
+
+    This is the slice's own scope, not a Phase 1 exit claim (ADR-0008).
 
     ``met`` only if `tests/slice/test_slice.py` exists and a targeted
     `pytest -q -rA` run over it exits 0 with a final summary of nothing but
@@ -160,7 +162,7 @@ def derive_slice_state(repo_root: Path) -> str:
     if others:
         raise RuntimeError(
             f"could not derive {{slice_state}}: the slice summary {summaries[-1]!r} "
-            f"reports {', '.join(others)}; the exit criterion needs every slice "
+            f"reports {', '.join(others)}; the slice needs every slice "
             f"test to pass{output}"
         )
     passed = outcomes.count("PASSED")

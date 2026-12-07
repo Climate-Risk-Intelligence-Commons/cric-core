@@ -14,7 +14,7 @@ merges. New code is four packages, `temporal`, `type_registry`, `objects` and `o
 `schema` exporter, all Pydantic v2, frozen, `extra="forbid"`. ProvenanceRecord
 stays the existing standalone Freeze Point 4 model.
 
-**Tech Stack:** Python 3.12, Pydantic `>=2.13.5,<3`, PyYAML (`safe_load` only),
+**Tech Stack:** Python 3.12, Pydantic `>=2.13.5,<3`, PyYAML (a SafeLoader subclass (no Python tags, aliases, merge or duplicate keys)),
 jsonschema (tests only), pytest, ruff 0.16.6, mypy 2.3.1, GitHub Actions.
 
 **Spec:** `docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`
