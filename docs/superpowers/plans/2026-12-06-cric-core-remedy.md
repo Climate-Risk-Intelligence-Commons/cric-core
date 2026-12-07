@@ -377,8 +377,8 @@ Expected: FAIL with `ImportError: CORE_NAMESPACES`.
 **Files:**
 - Create: `decisions/0021-freeze-point-3-event-time-uncertainty.md`
 - Modify: `docs/CRIC-PRD-v0.1/CRIC-Schema-and-Vocabulary-Registry.md` §7
-  (add per-endpoint `uncertainty: {start: {…}, end: {…}}`, `instant` and the
-  approximate flags under both `event_time` and `observation_time`, plus the block's
+  (add per-endpoint `uncertainty: {start: {…}, end: {…}}` and `instant` under both
+  `event_time` and `observation_time`, a per-value approximate flag, and the block's
   rules)
 
 - [ ] **Step 1: Write ADR-0021**
@@ -412,12 +412,12 @@ the registry §7 rules it quotes. Where this task and the ADR differ, the ADR go
   only the zoned-timestamp form of the BI/BO grammar; strict `str` input, so a number
   is rejected; the validated value is the original string, so `"2024-01-01T00:00Z"`
   round-trips unchanged.
-- `UncertaintyPart(earliest: PartialTime | None = None, latest: PartialTime | None = None, earliest_exclusive: bool = False, latest_exclusive: bool = False, approximate: bool = False)`
+- `UncertaintyPart(earliest: PartialTime | None = None, latest: PartialTime | None = None, earliest_exclusive: bool = False, latest_exclusive: bool = False, earliest_approximate: bool = False, latest_approximate: bool = False)` (CL)
 - `Uncertainty(start: UncertaintyPart | None = None, end: UncertaintyPart | None = None)`
 - `EventTime(start: PartialTime | None = None, end: PartialTime | None = None, instant: bool = False, start_approximate: bool = False, end_approximate: bool = False, precision: str | None = None, uncertainty: Uncertainty | None = None)`
-- `ObservationTime(start: PartialTime | None = None, end: PartialTime | None = None, instant: bool = False, start_approximate: bool = False, end_approximate: bool = False, acquisition_time: PartialTime | None = None, uncertainty: Uncertainty | None = None)`
+- `ObservationTime(start: PartialTime | None = None, end: PartialTime | None = None, instant: bool = False, start_approximate: bool = False, end_approximate: bool = False, acquisition_time: PartialTime | None = None, acquisition_approximate: bool = False, uncertainty: Uncertainty | None = None)`
 - Every boolean flag reads `null` as `False` (BD, AD13, AD14).
-- `ValidTime(valid_from: PartialTime | None = Field(None, alias="from"), to: PartialTime | None = None)`
+- `ValidTime(valid_from: PartialTime | None = Field(None, alias="from"), to: PartialTime | None = None, from_approximate: bool = False, to_approximate: bool = False)`
   - `populate_by_name=True`; callers dump with `by_alias=True`.
 - `SystemTime(created_at: ZonedTimestamp | None = None, updated_at: ZonedTimestamp | None = None, superseded_at: ZonedTimestamp | None = None)` (BE, CA)
 - `Temporal(event_time: EventTime | None = None, observation_time: ObservationTime | None = None, valid_time: ValidTime | None = None, system_time: SystemTime | None = None)`
@@ -427,14 +427,13 @@ the registry §7 rules it quotes. Where this task and the ADR differ, the ADR go
 2. **Closure (BD):**
    - `extra="forbid"` everywhere;
    - an `UncertaintyPart` has at least one bound;
-   - an exclusive flag set to `True` without its bound is rejected;
-   - `start_approximate` or `end_approximate` set to `True` without its value is
-     rejected (AD14);
+   - an exclusive or approximate flag set to `True` without its value or bound is
+     rejected (BD, AD14, CL);
    - an `Uncertainty` has at least one part;
    - with `instant` true, `end` and `uncertainty.end` are rejected (AD13);
    - no temporal field marks inference: an inferred interval is bounds plus a
      `ProvenanceRecord` (AD14), so an `inferred` key is rejected by `extra="forbid"`.
-3. **Ordering (BF, BH, BP, BR, BS, BV, BZ, CE, CF, CG):** one helper,
+3. **Ordering (BF, BH, BP, BR, BS, BV, BZ, CE, CF, CG, CJ, CK):** one helper,
    `_offsets(lower, upper) -> OffsetInterval`. It returns the UTC offsets for which
    some instant satisfies both constraints: an interval with open or closed ends,
    possibly empty.
@@ -444,28 +443,29 @@ the registry §7 rules it quotes. Where this task and the ADR differ, the ADR go
      one instant.
    - An upper constraint is the mirror image.
    - A year, year-month, date or minute-precision timestamp covers its whole period.
-   - Two zoneless values, or two zoned values, do not depend on the offset: the result
-     is every offset or none.
+   - Two zoned values, or two zoneless values compared on the wall clock (CK, even
+     across sides), do not depend on the offset: the result is every offset or none.
    - A zoneless value against a zoned one reads the zoneless value at an unknown offset
      `o`; the pair holds for a half-line of `o`.
 
-   A value flagged approximate (`start_approximate`, `end_approximate`, or a part's
-   `approximate`) contributes no constraint at all (CE). For each endpoint, the lower
-   constraints are the unflagged nominal value and `earliest`, and the upper
-   constraints are the unflagged nominal value and `latest`. With `instant` true, a
+   Each value flagged approximate (`start_approximate`, `end_approximate`,
+   `acquisition_approximate`, `from_approximate`, `to_approximate`, or a part's
+   `earliest_approximate`/`latest_approximate`) contributes no constraint, on its own
+   (CE, CL). For each endpoint, the lower constraints are the unflagged nominal value
+   and the unflagged `earliest`, and the upper constraints are the unflagged nominal
+   value and the unflagged `latest`. With `instant` true, a
    present `acquisition_time` is both a lower and an upper constraint of `start` (CF).
 
-   Sides (CG): the start side is `start`'s constraints; the end side is `end`'s; a
-   non-instant `acquisition_time` is a side of its own. Within each of `event_time`,
-   `observation_time` and `valid_time`:
-   - **within a side**, collect `_offsets` for every lower/upper pair (BP, BS, CF), and
-     reject if their intersection with `[-12:00, +14:00]` is empty (BZ as narrowed by
-     CG);
-   - **across sides**, each pair is checked on its own with the widened comparison: it
-     fails only if its `_offsets` interval misses `[-12:00, +14:00]`. The pairs are
-     every lower constraint of `start` against every upper constraint of `end` (BF,
-     BR), and a non-instant `acquisition_time` as an upper constraint against `start`'s
-     lower constraints and as a lower constraint against `end`'s upper constraints (BV).
+   Within each of `event_time`, `observation_time` and `valid_time`, reject if any
+   pair's `_offsets` interval misses `[-12:00, +14:00]`. The pairs are:
+   - every lower/upper pair of the same endpoint (BP, BS, CF);
+   - every lower constraint of `start` against every upper constraint of `end` (BF,
+     BR);
+   - a non-instant `acquisition_time` as an upper constraint against `start`'s lower
+     constraints, and as a lower constraint against `end`'s upper constraints (BV).
+
+   This pairwise form is exactly equivalent to the §7 per-side shared-offset model,
+   never stricter and never looser (CJ), so no per-side intersection is computed.
 
    For `valid_time`, `from` is the start and `to` is the end; it has no bounds. The
    dimensions are not checked against each other.
@@ -587,17 +587,30 @@ def test_offsets_per_side():  # CG: start side about -02:00, end side about -04:
         "uncertainty": {"start": {"earliest": "2024-07-01T12:00Z", "latest": "2024-07-01T12:00Z"},
                         "end": {"earliest": "2024-07-01T15:00Z", "latest": "2024-07-01T15:00Z"}}}})
 
-def test_one_side_shares_one_offset():  # CF, CG: nominal needs about -02:00, acquisition about +01:00
-    bad({"observation_time": {"instant": True, "start": "2024-07-01T10:00",
-         "acquisition_time": "2024-07-01T13:00",
-         "uncertainty": {"start": {"earliest": "2024-07-01T12:00Z", "latest": "2024-07-01T12:00Z"}}}})
+@pytest.mark.parametrize("end,valid", [("2024-07-01T11:30:00Z", False), ("2024-07-01T12:30:00Z", True)])
+def test_local_start_with_zoned_bounds_against_zoned_end(end, valid):  # CJ: BR's direct zoned check
+    (ok if valid else bad)({"event_time": {"start": "2024-07-01T10:00:00", "end": end,
+        "uncertainty": {"start": {"earliest": "2024-07-01T12:00:00Z", "latest": "2024-07-01T12:00:00Z"}}}})
 
 @pytest.mark.parametrize("flag,valid", [(True, True), (False, False)])
 def test_approximate_values_are_never_hard_limits(flag, valid):  # CE
     (ok if valid else bad)({"event_time": {"start": "1994-08", "start_approximate": flag,
         "end": "1994-09-01", "uncertainty": {"start": {"earliest": "1994-09-01"}}}})
     (ok if valid else bad)({"event_time": {"start": "1994-09-02",   # bound at a month edge
-        "uncertainty": {"start": {"latest": "1994-09-01", "approximate": flag}}}})
+        "uncertainty": {"start": {"latest": "1994-09-01", "latest_approximate": flag}}}})
+
+@pytest.mark.parametrize("start,valid", [("1994-08-25", True), ("1994-08-05", False)])
+def test_exact_bound_still_limits_beside_an_approximate_one(start, valid):  # CL
+    (ok if valid else bad)({"event_time": {"start": start, "uncertainty": {"start": {
+        "earliest": "1994-08-10", "latest": "1994-08-20", "latest_approximate": True}}}})
+
+@pytest.mark.parametrize("block,raw", [
+    ("valid_time", {"from_approximate": True}),
+    ("observation_time", {"acquisition_approximate": True}),
+    ("event_time", {"uncertainty": {"start": {"earliest": "1994-08-10", "latest_approximate": True}}}),
+])
+def test_orphan_approximate_flag_is_rejected(block, raw):  # CL
+    bad({block: raw})
 
 @pytest.mark.parametrize("ot,valid", [
     ({"start": "2002-08-10T10:00:00Z", "acquisition_time": "2002-08-20T10:00:00Z"}, False),
@@ -939,7 +952,7 @@ How it behaves:
   - Lake and observation titles say "(fixture)".
   - Licence: `open_redistribution`.
   - Knowledge state: `candidate` / `deterministic_pipeline`.
-- Create: `tests/slice/test_slice.py`
+- Create: `tests/slice/test_slice.py`, including the inferred-interval lineage integration test (ADR-0021 ruling CH; see Task 8)
 - Modify: `README.md` (regenerated block, plus one line in the build status
   template, below)
 - Modify: `scripts/generate_build_status.py`: add a line

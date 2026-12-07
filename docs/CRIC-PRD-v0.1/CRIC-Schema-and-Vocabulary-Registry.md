@@ -176,13 +176,15 @@ temporal:
         latest:
         earliest_exclusive: false
         latest_exclusive: false
-        approximate: false
+        earliest_approximate: false
+        latest_approximate: false
       end:
         earliest:
         latest:
         earliest_exclusive: false
         latest_exclusive: false
-        approximate: false
+        earliest_approximate: false
+        latest_approximate: false
   observation_time:
     start:
     end:
@@ -190,22 +192,27 @@ temporal:
     start_approximate: false
     end_approximate: false
     acquisition_time:
+    acquisition_approximate: false
     uncertainty:
       start:
         earliest:
         latest:
         earliest_exclusive: false
         latest_exclusive: false
-        approximate: false
+        earliest_approximate: false
+        latest_approximate: false
       end:
         earliest:
         latest:
         earliest_exclusive: false
         latest_exclusive: false
-        approximate: false
+        earliest_approximate: false
+        latest_approximate: false
   valid_time:
     from:
     to:
+    from_approximate: false
+    to_approximate: false
   system_time:
     created_at:
     updated_at:
@@ -225,18 +232,18 @@ Rules for this block (`decisions/0021-freeze-point-3-event-time-uncertainty.md`)
 - **Grammar.** `hh` is 00–23, `mm` 00–59 and `ss` 00–59: no leap second and no `24:00`. Seconds are optional; a fraction `.f` is 1–9 digits and requires seconds. `T` and `Z` are uppercase. An offset lies within −12:00 to +14:00, and `-00:00` is rejected. There is no surrounding whitespace and no space separator. Examples of rejected values: `"1994-8"`, `"1994-08-3"`, `"1995-02-29"`, `"1994-08-03T24:00:00Z"`, `"1994-08-03T10:30:00+15:00"`, `"1994-08-03 10:30:00"`, `"1994-08-03T10:30.5"`.
 - **No normalisation.** A value is stored as written: no zone, time of day or precision is added or removed. The first four forms carry no zone. `system_time` values are always zoned timestamps, because software writes them; they must be strings (a number is rejected) and are kept verbatim, so `"2024-01-01T00:00Z"` stays `"2024-01-01T00:00Z"`.
 - **Periods.** A year, year-month or date stands for every instant in its period, and so does a timestamp without seconds, for its minute. A timestamp with seconds stands for one instant.
-- **Order.** Checks reject only what definitely cannot hold. A value flagged approximate supplies no hard limit and is left out of every check below; only unflagged values constrain. Every check reduces to comparisons of two values. Two zoneless values, or two zoned timestamps, are compared directly. Each dimension has two *sides*: the start side is `start` and `uncertainty.start`, plus `acquisition_time` when `instant` is true; the end side is `end` and `uncertainty.end` (for `valid_time`, `from` and `to`). Any other `acquisition_time` is a side of its own. The zoneless values of one side share one unknown fixed UTC offset within −12:00 to +14:00: each comparison of one of them with a zoned timestamp holds for an interval of offsets, and the side is valid only if those intervals intersect. Offsets on different sides are independent, because an unknown zone may change offset (daylight saving, for example), so a zoneless value compared with a zoned timestamp across sides runs from its local start read at UTC+14 to its local end read at UTC−12. A fixed offset across an interval cannot be asserted without a zone. An endpoint's *admissible* instants are those in its unflagged nominal value's period (if given) that also lie within its unflagged `uncertainty` part (if given); an exclusive bound first removes its whole period, or its one instant. Within each of `event_time`, `observation_time` and `valid_time`:
+- **Order.** Checks reject only what definitely cannot hold. Each value flagged approximate supplies no hard limit and is left out of every check below on its own; only unflagged values constrain. Every check reduces to comparisons of two values. Two zoned timestamps are compared directly. Two zoneless values are compared directly on the wall clock, even across sides; so an interval reported in zoneless local time that spans a clock rollback can be falsely rejected, by up to the rollback (normally one hour), and recording the zone avoids this. A zoneless value compared with a zoned timestamp runs from its local start read at UTC+14 to its local end read at UTC−12. This pairwise test is exactly equivalent, never stricter and never looser, to the following: each dimension has two *sides* (the start side is `start` and `uncertainty.start`, plus `acquisition_time` when `instant` is true; the end side is `end` and `uncertainty.end`; for `valid_time` the sides are `from` and `to`; any other `acquisition_time` is a side of its own); the zoneless values of one side share one unknown fixed UTC offset within −12:00 to +14:00; offsets on different sides are independent for comparisons with zoned values, because an unknown zone may change offset; and one assignment of offsets must satisfy every check. An endpoint's *admissible* instants are those in its unflagged nominal value's period (if given) that also lie within its unflagged bounds (if given); an exclusive bound first removes its whole period, or its one instant. Within each of `event_time`, `observation_time` and `valid_time`:
   - an endpoint with no admissible instant is rejected: a part whose bounds leave no instant, or a nominal value whose period does not overlap its part's interval;
   - the dimension is rejected when every admissible start instant is later than every admissible end instant (for `valid_time`, `from` and `to`);
   - a present `observation_time.acquisition_time` is rejected, when `instant` is true, if it shares no instant with `start`'s admissible instants, since both name the same moment; otherwise, when every instant it can stand for is earlier than every admissible `start` instant or later than every admissible `end` instant. A single uncertain acquisition instant sets `instant: true` and `start` (with `uncertainty.start`), and either omits `acquisition_time` or sets it equal to `start`.
 
-  So `start: "1994-08-04", end: "1994-08-03"` is rejected, and so are `{earliest: "1994-08-03", latest: "1994-08-03", latest_exclusive: true}`, `start: "1994-08-10"` with `uncertainty.start.latest: "1994-08-03"`, `uncertainty.start.earliest: "2024-08-10"` with `uncertainty.end.latest: "2024-08-05"`, and `instant: true, start: "2002-08-10T10:00:00Z", acquisition_time: "2002-08-20T10:00:00Z"`. Accepted: `start: "1994-08"` with `uncertainty.start.earliest: "1994-08-15"`; `start: "1994-08", start_approximate: true, end: "1994-09-01"` with `uncertainty.start.earliest: "1994-09-01"` (rejected without the flag); and `start: "2024-07-01T10:00"` with both start bounds `"2024-07-01T12:00Z"` and `end: "2024-07-01T11:00"` with both end bounds `"2024-07-01T15:00Z"`, because the two sides may differ in offset. The dimensions are not checked against each other.
+  So `start: "1994-08-04", end: "1994-08-03"` is rejected, and so are `{earliest: "1994-08-03", latest: "1994-08-03", latest_exclusive: true}`, `start: "1994-08-10"` with `uncertainty.start.latest: "1994-08-03"`, `uncertainty.start.earliest: "2024-08-10"` with `uncertainty.end.latest: "2024-08-05"`, `instant: true, start: "2002-08-10T10:00:00Z", acquisition_time: "2002-08-20T10:00:00Z"`, and `start: "2024-07-01T10:00:00"` with both start bounds `"2024-07-01T12:00:00Z"` and `end: "2024-07-01T11:30:00Z"` (the start bound 12:00Z is after the end). Accepted: `start: "1994-08"` with `uncertainty.start.earliest: "1994-08-15"`; `start: "1994-08", start_approximate: true, end: "1994-09-01"` with `uncertainty.start.earliest: "1994-09-01"` (rejected without the flag); and `start: "2024-07-01T10:00"` with both start bounds `"2024-07-01T12:00Z"` and `end: "2024-07-01T11:00"` with both end bounds `"2024-07-01T15:00Z"`, because the two sides may differ in offset. The dimensions are not checked against each other.
 - **`system_time`:** `created_at` ≤ `updated_at`, a software invariant.
 - **`instant`** is a boolean on `event_time` and `observation_time`; omitted or null means false. True means the dimension is one moment: `end` and `uncertainty.end` are rejected, `start` with `uncertainty.start` gives that moment, and a present `acquisition_time` is that same moment.
 - **Omission.** An omitted instant asserts nothing. Unless `instant` is true, an omitted `end` means the end is unknown: never that there is no end, and never that the dimension is instantaneous. An omitted `valid_time.from` or `to` means that endpoint is unknown, not that validity is unbounded.
-- **`uncertainty`** has the same shape on `event_time` and `observation_time`, and exists on no other dimension. Its keys are exactly `start` and `end`. Each part bounds that endpoint (`start` or `end`) of its dimension, and its keys are exactly `earliest`, `latest`, `earliest_exclusive`, `latest_exclusive` and `approximate`. The flags are booleans that default to false; an exclusive flag set to true without its bound is rejected. A null value is the same as an omitted one. A part that is present has at least one bound; an empty part or an empty `uncertainty` is rejected. An instantaneous event, or a single acquisition instant, sets `instant: true` and uses `start` only. `uncertainty` may be given without a nominal `start` or `end`; a nominal value given with it is the best estimate within its bounds.
+- **`uncertainty`** has the same shape on `event_time` and `observation_time`, and exists on no other dimension. Its keys are exactly `start` and `end`. Each part bounds that endpoint (`start` or `end`) of its dimension, and its keys are exactly `earliest`, `latest`, `earliest_exclusive`, `latest_exclusive`, `earliest_approximate` and `latest_approximate`. The flags are booleans that default to false; a flag set to true without its bound is rejected. A null value is the same as an omitted one. A part that is present has at least one bound; an empty part or an empty `uncertainty` is rejected. An instantaneous event, or a single acquisition instant, sets `instant: true` and uses `start` only. `uncertainty` may be given without a nominal `start` or `end`; a nominal value given with it is the best estimate within its bounds.
 - **Bounds** are inclusive at their stated precision by default: a partial bound includes its whole period. An exclusive bound excludes its whole period, or its one instant if it is a timestamp with seconds. "Before 3 August 1994" is `latest: "1994-08-03"` with `latest_exclusive: true`.
-- **Approximate.** `start_approximate` and `end_approximate` (on `event_time` and `observation_time`) and each part's `approximate` are booleans; omitted or null means false. True means the source called that value, or that part's bounds, approximate. No bound is invented, and a flagged value is left out of every check (Order). A nominal flag set to true without its value is rejected. "About August 1994" is `start: "1994-08"` with `start_approximate: true`. How approximate is not represented. `valid_time`, `acquisition_time` and `system_time` carry no such flag.
+- **Approximate.** `start_approximate`, `end_approximate`, `acquisition_approximate`, `from_approximate`, `to_approximate`, and each part's `earliest_approximate` and `latest_approximate` are booleans; omitted or null means false. Each marks the one value it names as called approximate by the source. No bound is invented, and each flagged value is left out of every check on its own (Order), so an exact bound beside an approximate one still constrains. A flag set to true without its value is rejected. "About August 1994" is `start: "1994-08"` with `start_approximate: true`. How approximate is not represented. `system_time` carries no such flag.
 - **Inferred intervals** are bounds plus a standalone `ProvenanceRecord` whose `transformation` describes the inference, as for any derived value (`decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`, AD7). No temporal field marks inference.
 - **`precision`** is free text and is not validated. It may describe the event as a whole; each instant's form already carries its own granularity.
 - **Conflicting dates** from different sources are separate `Claim`s, or separately contracted event-time assertion nodes (`knowledge/Temporal-and-Epistemic-Ontology.md`, Temporal Conflict), each with its own temporal block. They are never merged into one `uncertainty` range, and disagreement between sources is never stored inside one object.
