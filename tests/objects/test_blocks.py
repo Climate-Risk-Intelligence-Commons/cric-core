@@ -554,3 +554,42 @@ def test_non_finite_foreign_member_is_rejected(bad):
 @pytest.mark.parametrize("kind", [[], {}, 1, None, True])
 def test_non_string_geometry_type_is_a_value_error(kind):  # Codex r2 N4
     rejects(SpatialBlock, (), "geometry.type must be one of", geometry={"type": kind, "coordinates": [0, 0]})
+
+
+# --- 3D bbox altitude order and huge integers (Codex r3 C2, C3) -----------
+
+
+def test_3d_bbox_with_reversed_altitudes_is_rejected():
+    rejects(
+        SpatialBlock,
+        (),
+        "a 3D bbox must satisfy min altitude <= max altitude",
+        geometry={**_PT, "bbox": [0, 0, 10, 1, 1, 0]},
+    )
+
+
+def test_3d_bbox_with_ordered_altitudes_is_accepted():
+    geometry = {**_PT, "bbox": [0, 0, 0, 1, 1, 5]}
+    assert SpatialBlock(geometry=geometry).geometry["bbox"] == [0, 0, 0, 1, 1, 5]
+
+
+@pytest.mark.parametrize(
+    "geometry",
+    [
+        {"type": "Point", "coordinates": [10**400, 0]},
+        {**_PT, "bbox": [0, 0, 10**400, 1]},
+    ],
+)
+def test_huge_integer_in_a_lon_slot_is_a_value_error_not_an_overflow(geometry):
+    rejects(SpatialBlock, (), "longitude must be in [-180, 180]", geometry=geometry)
+
+
+@pytest.mark.parametrize(
+    "geometry",
+    [
+        {"type": "Point", "coordinates": [0, 0, 10**400]},
+        {**_PT, "bbox": [0, 0, -(10**400), 1, 1, 10**400]},
+    ],
+)
+def test_huge_integer_altitude_is_finite_and_has_no_range(geometry):
+    assert SpatialBlock(geometry=geometry).geometry == geometry

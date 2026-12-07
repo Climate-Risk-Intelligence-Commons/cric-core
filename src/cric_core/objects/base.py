@@ -29,7 +29,14 @@ Rules enforced here:
   ``alias``, ``validation_alias``, ``AliasChoices`` or ``AliasPath``) is
   refused when it is defined.
 - Key closure cannot be reopened: every subclass must keep ``extra="forbid"``
-  and ``frozen=True``, checked when it is defined.
+  and ``frozen=True``, checked when it is defined. A Source subclass may
+  also not write ``uris`` or ``publisher``: no field or computed field may
+  output either name, by name, alias, ``serialization_alias`` or generated
+  alias.
+- Key closure applies to a CRICObject's own keys. A domain subclass that
+  nests a loose ``BaseModel``, or rewrites its input in a ``mode="before"``
+  validator, is deliberate code outside this check, in the same category as
+  ruling DR (open question D37).
 - ``CORE_TYPE_CLASSES`` maps each core type that has a class to that class;
   the OKF loader's default type map is this mapping.
 - An Observation's time is ``temporal.observation_time`` and must state
@@ -48,6 +55,7 @@ from typing import Annotated, Any, ClassVar, Final, Literal, Self
 
 from pydantic import (
     AliasChoices,
+    AliasGenerator,
     AliasPath,
     BaseModel,
     ConfigDict,
@@ -102,6 +110,39 @@ def _input_keys(name: str, field: Any) -> set[str]:
     for path in paths:
         if path and isinstance(path[0], str):
             keys.add(path[0])
+    return keys
+
+
+def _generated(generator: Any, name: str) -> set[str]:
+    """The names an ``alias_generator`` produces for ``name``."""
+    if isinstance(generator, AliasGenerator):
+        produced = [
+            fn(name)
+            for fn in (generator.alias, generator.serialization_alias)
+            if fn is not None
+        ]
+    elif callable(generator):
+        produced = [generator(name)]
+    else:
+        produced = []
+    return {key for key in produced if isinstance(key, str)}
+
+
+def _output_keys(cls: type[BaseModel]) -> set[str]:
+    """Every key a model can write: field and computed-field names, their
+    ``alias`` and ``serialization_alias``, and whatever a configured
+    ``alias_generator`` produces for those names."""
+    generator = cls.model_config.get("alias_generator")
+    keys: set[str] = set()
+    named: list[tuple[str, Any]] = [*cls.model_fields.items()]
+    named += cls.model_computed_fields.items()
+    for name, info in named:
+        keys.add(name)
+        for attr in ("alias", "serialization_alias"):
+            value = getattr(info, attr, None)
+            if isinstance(value, str):
+                keys.add(value)
+        keys |= _generated(generator, name)
     return keys
 
 
@@ -169,6 +210,14 @@ class CRICObject(BaseModel):
             raise TypeError(
                 f"{cls.__name__}: a Source may not declare {clash}, as a field "
                 "name or any alias; the PRD gives Source neither attribute "
+                "(ADR-0019)"
+            )
+        written = sorted(_output_keys(cls) & forbidden)
+        if written:
+            raise TypeError(
+                f"{cls.__name__}: a Source may not write {written}, as a field "
+                "or computed-field name, alias, serialization_alias or "
+                "generated alias; the PRD gives Source neither attribute "
                 "(ADR-0019)"
             )
 

@@ -186,6 +186,12 @@ def _check_lon_lat(lon: float, lat: float, where: str = "") -> None:
         raise ValueError(f"{where}latitude must be in [-90, 90] for EPSG:4326")
 
 
+def _finite(n: float) -> bool:
+    """Finite without converting an ``int`` to ``float``: a huge int would
+    raise ``OverflowError``; the range checks then reject it."""
+    return isinstance(n, int) or math.isfinite(n)
+
+
 def _position(value: Any, where: str) -> list[float]:
     """An RFC 7946 position: 2-3 finite numbers, longitude and latitude in range."""
     if not isinstance(value, list) or not 2 <= len(value) <= 3:
@@ -193,7 +199,7 @@ def _position(value: Any, where: str) -> list[float]:
     for n in value:
         if isinstance(n, bool) or not isinstance(n, int | float):
             raise ValueError(f"{where}: a coordinate must be a number, not {n!r}")  # noqa: TRY004
-        if not math.isfinite(n):
+        if not _finite(n):
             raise ValueError(f"{where}: a coordinate must be finite")
     _check_lon_lat(value[0], value[1], f"{where}: ")
     return value
@@ -248,7 +254,7 @@ def _member_bbox(value: Any, where: str) -> None:
     for n in value:
         if isinstance(n, bool) or not isinstance(n, int | float):
             raise ValueError(f"{where}: a bbox value must be a number, not {n!r}")  # noqa: TRY004
-        if not math.isfinite(n):
+        if not _finite(n):
             raise ValueError(f"{where}: a bbox value must be finite")
     half = len(value) // 2
     west, south, east, north = value[0], value[1], value[half], value[half + 1]
@@ -257,6 +263,8 @@ def _member_bbox(value: Any, where: str) -> None:
     # west > east is a box crossing the antimeridian (RFC 7946 §5.2).
     if south > north:
         raise ValueError(f"{where}: a bbox must satisfy south <= north")
+    if len(value) == 6 and value[2] > value[5]:
+        raise ValueError(f"{where}: a 3D bbox must satisfy min altitude <= max altitude")
 
 
 def _check_geometry(geometry: Any, where: str = "geometry") -> None:
@@ -304,7 +312,8 @@ class SpatialBlock(_Block):
     geometry types (a GeometryCollection may nest), each position 2-3 finite
     numbers with longitude in [-180, 180] and latitude in [-90, 90], a
     LineString of 2 or more positions, and closed Polygon rings of 4 or more.
-    A ``bbox`` member, at any level, is 4 or 6 finite numbers in range.
+    A ``bbox`` member, at any level, is 4 or 6 finite numbers in range, with
+    south <= north and, in 3D, min altitude <= max altitude.
     Foreign members are allowed but must be finite JSON values throughout.
     Ring winding order is not checked. It is the one mutable container in this
     module: a dict cannot be frozen by Pydantic.

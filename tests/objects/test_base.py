@@ -620,3 +620,79 @@ def test_entity_subclass_may_use_the_source_forbidden_names():
         publisher: str | None = None
 
     assert "publisher" in Catalogue.model_fields
+
+
+# --- a Source subclass may not write the forbidden keys (Codex r3 C1) -----
+
+
+def test_source_subclass_computed_field_uris_is_refused():
+    from pydantic import computed_field
+
+    with pytest.raises(TypeError, match=r"a Source may not write \['uris'\]"):
+
+        class ComputedSource(SourceObject):
+            @computed_field  # type: ignore[prop-decorator]
+            @property
+            def uris(self) -> tuple[str, ...]:
+                return ("https://example.org/a",)
+
+
+def test_source_subclass_computed_field_alias_is_refused():
+    from pydantic import computed_field
+
+    with pytest.raises(TypeError, match=r"a Source may not write \['publisher'\]"):
+
+        class ComputedAliasSource(SourceObject):
+            @computed_field(alias="publisher")  # type: ignore[prop-decorator]
+            @property
+            def issuer(self) -> str:
+                return "agency"
+
+
+def test_source_subclass_serialization_alias_publisher_is_refused():
+    from pydantic import Field
+
+    with pytest.raises(TypeError, match=r"a Source may not write \['publisher'\]"):
+
+        class SerialSource(SourceObject):
+            x: str = Field(default="bad", serialization_alias="publisher")
+
+
+def test_source_subclass_alias_generator_producing_uris_is_refused():
+    from pydantic import ConfigDict
+
+    with pytest.raises(TypeError, match=r"a Source may not (declare|write) \['uris'\]"):
+
+        class GeneratedSource(SourceObject):
+            model_config = ConfigDict(
+                alias_generator=lambda name: "uris" if name == "links" else name
+            )
+            links: tuple[str, ...] = ()
+
+
+def test_source_subclass_serialization_alias_generator_producing_uris_is_refused():
+    from pydantic import AliasGenerator, ConfigDict
+
+    with pytest.raises(TypeError, match=r"a Source may not write \['uris'\]"):
+
+        class SerialGeneratedSource(SourceObject):
+            model_config = ConfigDict(
+                alias_generator=AliasGenerator(
+                    serialization_alias=lambda name: "uris" if name == "links" else name
+                )
+            )
+            links: tuple[str, ...] = ()
+
+
+def test_source_subclass_with_harmless_output_names_is_allowed():
+    from pydantic import Field, computed_field
+
+    class Fine(SourceObject):
+        archive: str = Field(default="a", serialization_alias="archive_name")
+
+        @computed_field  # type: ignore[prop-decorator]
+        @property
+        def label(self) -> str:
+            return "x"
+
+    assert "label" in Fine.model_computed_fields

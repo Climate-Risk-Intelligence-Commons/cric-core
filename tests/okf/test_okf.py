@@ -751,3 +751,30 @@ def test_record_timestamp_with_microseconds_loads_unchanged():
     doc_ = loads(text)
     assert doc_.node.acquisition.retrieved_at.microsecond == 123456
     assert "'2026-09-05T10:00:00.123456Z'" in dumps(doc_)
+
+
+# --- Codex r3 C2: huge integers stay inside the error boundary ------------
+
+_HUGE = str(10**400)
+
+
+@pytest.mark.parametrize(
+    "geometry",
+    [
+        f"    type: Point\n    coordinates: [{_HUGE}, 0]\n",
+        f"    type: Point\n    coordinates: [0, 0]\n    bbox: [0, 0, {_HUGE}, 1]\n",
+        f"    type: LineString\n    coordinates: [[0, 0], [0, {_HUGE}]]\n",
+    ],
+)
+def test_huge_integer_in_geometry_through_loads_is_an_okf_error(geometry):
+    text = obs_text(**{"title: Lake area\n": "title: Lake area\nspatial:\n  geometry:\n" + geometry})
+    with pytest.raises(OkfError, match=r"spatial\n  Value error, geometry\..*must be in \["):
+        loads(text)
+
+
+def test_huge_integer_in_record_parameters_is_finite_and_round_trips():
+    # The record walk shares non_finite_path, which never converts an int.
+    text = record_text(parents=f"transformation:\n  parameters:\n    n: {_HUGE}\nparents")
+    loaded = loads(text)
+    assert loaded.node.transformation.parameters == {"n": 10**400}
+    assert loads(dumps(loaded)) == loaded
