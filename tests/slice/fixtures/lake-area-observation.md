@@ -2,7 +2,7 @@
 okf_version: '0.1'
 id: CRIC:core:observation:01HZY3K7Q8M2N4P6R8T0V2W4X8
 type: Observation
-title: Lake area, 2024-09-14 (fixture)
+title: Lake area (illustrative fixture)
 aliases: []
 schema_version: 0.1.0
 ontology_version: 0.1.0
@@ -22,7 +22,7 @@ provenance:
   source_nodes:
   - CRIC:core:source:01HZY3K7Q8M2N4P6R8T0V2W4X6
   parent_nodes: []
-  content_sha256: efd0274340bd2336ae2197b49a5897eca36b60135624d684d298cd7c6791cd19
+  content_sha256: 2df08ae954d2bda8bd1e4b08c6fd068b262e8146f3215611a3b70c341795d14d
 licensing:
   licence: open_redistribution
 relationships:
@@ -41,6 +41,7 @@ uncertainty:
   lower: 1.18
   upper: 1.28
 ---
-# Lake area, 2024-09-14 (fixture)
+# Lake area (illustrative fixture)
 
-Lake surface area delineated from one Sentinel-2 scene.
+An illustrative value for tests only. It is not a measurement of any real
+lake, and no imagery was analysed to produce it.

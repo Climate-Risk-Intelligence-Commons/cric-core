@@ -9,6 +9,7 @@ Each negative test mutates a copy of one fixture's text in memory and asserts
 the specific failure. See ADR-0019, ADR-0020 and ADR-0021.
 """
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -44,6 +45,11 @@ def load_all():
 
 def text(name: str) -> str:
     return (FIX / name).read_text(encoding="utf-8")
+
+
+def _obs_hash() -> str:
+    body = text(OBS).split("---\n", 2)[2]
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def mutate(name: str, *swaps: tuple[str, str]) -> str:
@@ -158,7 +164,7 @@ def test_observation_record_with_only_a_uri_and_no_hash_is_rejected():  # FP4, p
         OBS_REC,
         (f"  node_ids:\n  - {S}\n", ""),
         (
-            "  content_sha256: efd0274340bd2336ae2197b49a5897eca36b60135624d684d298cd7c6791cd19\n",
+            f"  content_sha256: {_obs_hash()}\n",
             "",
         ),
     )
@@ -274,7 +280,7 @@ def test_inferred_interval_is_traced_to_its_inference_step():
     assert obs.provenance.record_ids == (RO,)
     assert isinstance(record, ProvenanceRecord)
     assert record.object_id == O
-    assert record.parents
+    assert record.parents == (S,)
     assert record.transformation is not None
     assert record.transformation.step_id == _STEP
     assert "observation_time" in record.transformation.step_id

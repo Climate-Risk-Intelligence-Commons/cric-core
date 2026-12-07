@@ -2,7 +2,7 @@
 okf_version: '0.1'
 id: CRIC:core:source:01HZY3K7Q8M2N4P6R8T0V2W4X6
 type: Source
-title: Sentinel-2 L2A scene archive (fixture)
+title: Illustrative imagery source (fixture)
 aliases: []
 schema_version: 0.1.0
 ontology_version: 0.1.0
@@ -19,6 +19,6 @@ licensing:
 relationships: []
 tags: []
 ---
-# Sentinel-2 L2A scene archive (fixture)
+# Illustrative imagery source (fixture)
 
-The imagery source for the slice fixtures.
+A test-only Source for the slice fixtures. It names no real archive or scene.

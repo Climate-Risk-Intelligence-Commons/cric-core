@@ -57,6 +57,12 @@ _SLICE_TEST = "tests/slice/test_slice.py"
 _SLICE_OUTCOME_RE = re.compile(
     r"^(PASSED|FAILED|ERROR) " + re.escape(_SLICE_TEST) + r"::", re.MULTILINE
 )
+# pytest's final line, e.g. "3 passed, 1 skipped, 1 warning in 0.40s".
+_SUMMARY_RE = re.compile(
+    r"^=*\s*(\d+ [a-z]+(?:, \d+ [a-z]+)*) in [\d.]+s\b.*$", re.MULTILINE
+)
+# Summary words that are not test outcomes.
+_NOT_OUTCOMES = frozenset({"warning", "warnings"})
 
 TEMPLATE = """\
 <!-- BUILD-STATUS:START -->
@@ -104,13 +110,23 @@ def derive_slice_state(repo_root: Path) -> str:
     """Report the Phase 1 exit criterion: ``met`` or ``not met``.
 
     ``met`` only if `tests/slice/test_slice.py` exists and a targeted
-    `pytest -q -rA` run over it reports every test PASSED, with as many
-    PASSED lines as the `<N> passed` summary counts. ``not met`` if the file
-    is absent, or if the run exits 1 having reported a FAILED or ERROR test.
+    `pytest -q -rA` run over it exits 0 with a final summary of nothing but
+    `<N> passed` (warnings aside, which are not test outcomes), and exactly
+    N `PASSED` lines for that file. ``not met`` if the file is absent, or if
+    the run exits 1 having reported a FAILED or ERROR test.
 
-    Raises RuntimeError (naming `{slice_state}`) on anything else -- another
-    exit code, no per-test outcome lines, or lines that disagree with the
-    summary -- never returns a guess.
+    Raises RuntimeError (naming `{slice_state}`) on anything else: another
+    exit code, a missing summary, a summary with any other outcome --
+    `skipped`, `xfailed`, `xpassed`, `deselected` -- or PASSED lines that
+    disagree with it. A skipped or xfailed slice test is not "not met", it is
+    an unexpected state: the slice has no skip or xfail markers by design, so
+    one appearing (an `importorskip`, an edited marker) must stop the
+    generator for a human to look at, not quietly publish either value.
+
+    In practice `generate_block` derives `{test_count}` first, and that
+    full-suite run raises on any failing test, the slice's included. So a
+    failing slice surfaces as an error from the full-suite count, and the
+    README shows ``not met`` only when the slice file is absent.
     """
     if not (repo_root / _SLICE_TEST).is_file():
         return "not met"
@@ -130,18 +146,29 @@ def derive_slice_state(repo_root: Path) -> str:
             f"could not derive {{slice_state}}: `pytest -q -rA {_SLICE_TEST}` exited "
             f"{result.returncode} without reporting a failed test{output}"
         )
-    match = _PASSED_COUNT_RE.search(result.stdout)
+    summaries = _SUMMARY_RE.findall(result.stdout)
+    if not summaries:
+        raise RuntimeError(
+            f"could not derive {{slice_state}}: no '<N> passed ... in <T>s' summary "
+            f"line in `pytest -q -rA {_SLICE_TEST}` stdout{output}"
+        )
+    counts: dict[str, int] = {}
+    for part in summaries[-1].split(", "):
+        number, word = part.split(" ", 1)
+        counts[word] = int(number)
+    others = sorted(set(counts) - {"passed", *_NOT_OUTCOMES})
+    if others:
+        raise RuntimeError(
+            f"could not derive {{slice_state}}: the slice summary {summaries[-1]!r} "
+            f"reports {', '.join(others)}; the exit criterion needs every slice "
+            f"test to pass{output}"
+        )
     passed = outcomes.count("PASSED")
-    if (
-        not outcomes
-        or passed != len(outcomes)
-        or match is None
-        or int(match.group(1)) != passed
-    ):
+    if not passed or passed != len(outcomes) or counts.get("passed") != passed:
         raise RuntimeError(
             f"could not derive {{slice_state}}: expected one PASSED line per test of "
-            f"{_SLICE_TEST} matching the '<N> passed' summary, found {passed} PASSED "
-            f"of {len(outcomes)} outcome line(s){output}"
+            f"{_SLICE_TEST} matching the summary {summaries[-1]!r}, found {passed} "
+            f"PASSED of {len(outcomes)} outcome line(s){output}"
         )
     return "met"
 

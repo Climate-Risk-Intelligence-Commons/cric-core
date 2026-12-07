@@ -41,4 +41,5 @@ classification:
 ---
 # Glacial lake (fixture)
 
-A test-only glacial lake. Its classification is unknown.
+A test-only glacial lake. Its location, elevation and classification are
+illustrative and describe no real lake.
