@@ -27,6 +27,7 @@ applicable, otherwise `Proposed` / `Accepted` / `Superseded`.
 | [0018](../decisions/0018-prd-amendment-by-adr.md) | The PRD may be amended, by ADR | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
 | [0019](../decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md) | Freeze Point 2 — `CRICObject` base and OKF frontmatter; PRD amended (D10, D25) | **Accepted — locked** | Ashley Derrick (Core Maintainer), signed 2026-12-07 | 2026-12-07 | **Yes — Freeze Point 2 of 8** |
 | [0020](../decisions/0020-freeze-point-1-domain-namespaces.md) | Freeze Point 1 amendment — core namespaces closed, domain namespaces open; minting gated on registration (D37) | **Accepted — locked** | Ashley Derrick (Core Maintainer), signed 2026-12-07 | 2026-12-07 | **Yes — Freeze Point 1 of 8 (amendment)** |
+| [0021](../decisions/0021-freeze-point-3-event-time-uncertainty.md) | Freeze Point 3 amendment — partial-date instants; per-endpoint uncertainty for event and observation time (AD9–AD14) | **Accepted — locked** | Ashley Derrick (Core Maintainer), signed 2026-12-07 | 2026-12-07 | **Yes — Freeze Point 3 of 8 (amendment)** |
 
 > Decision evidence before 2026-12 cites events on a private, key-gated relay
 > and is not publicly readable. From ADR-0017 on, evidence is PRs, commits,
@@ -42,7 +43,7 @@ root `CONTRIBUTING.md`/`GOVERNANCE.md` pointers) — those are not re-recorded a
 ADRs. **ADR-0008 is the one genuinely new ruling from that pass**; see its own Context
 for why the rest don't get their own entries here.
 
-**Freeze Points 1–7 are ratified — seven of 8 locked, `{1,2,3,4,5,6,7}`** (FP2 by ADR-0019, 2026-12-07; FP1 amended by ADR-0020, 2026-12-07).
+**Freeze Points 1–7 are ratified — seven of 8 locked, `{1,2,3,4,5,6,7}`** (FP2 by ADR-0019, 2026-12-07; FP1 amended by ADR-0020, 2026-12-07; FP3 amended by ADR-0021, 2026-12-07).
 Two of the six (1 and 6+7) are now implemented as tested code, not just locked
 grammar; ADR-0010/0011/0012 (Freeze Points 5, 4, 3) are ratified but have no shipped
 code yet. WP-6 (build-order item 1, identifier types), against ADR-0004, merged (PR

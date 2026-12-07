@@ -55,8 +55,9 @@ jsonschema (tests only), pytest, ruff 0.16.6, mypy 2.3.1, GitHub Actions.
 1. **YAML type coercion on `Observation.value`.** `false`, `"1.23"`, `.nan` and
    `.inf` are all rejected; only a finite int or float is accepted. Pinned in
    Task 10.
-2. **Naive datetimes in any temporal block** (no timezone) are rejected, not
-   assumed UTC. Pinned in Task 8.
+2. **Temporal values are never given an invented zone** (ADR-0021). A zoneless
+   timestamp is kept as local time with the zone unknown, not assumed UTC; only
+   `system_time` must be zoned. Pinned in Task 8.
 3. **Unsafe YAML tags** (`!!python/object/apply:os.system`) raise `OkfError` and
    never execute. Pinned in Task 11.
 4. **Misspelt or unknown frontmatter keys** (for example `knowlege_state`) are
@@ -376,84 +377,328 @@ Expected: FAIL with `ImportError: CORE_NAMESPACES`.
 **Files:**
 - Create: `decisions/0021-freeze-point-3-event-time-uncertainty.md`
 - Modify: `docs/CRIC-PRD-v0.1/CRIC-Schema-and-Vocabulary-Registry.md` §7
-  (add `uncertainty: {earliest:, latest:}` under `event_time`)
+  (add per-endpoint `uncertainty: {start: {…}, end: {…}}` and `instant` under both
+  `event_time` and `observation_time`, a per-value approximate flag, and the block's
+  rules)
 
 - [ ] **Step 1: Write ADR-0021**
-  - Title: `# ADR-0021: Freeze Point 3 — event_time.uncertainty as earliest/latest interval`.
+  - Title: `# ADR-0021: Freeze Point 3 — partial-date instants and per-endpoint uncertainty for event and observation time`.
   - Content:
     - the evidence: `GLOF-Ontology.md` §Temporal, which lists "earliest/latest
-      possible time";
+      possible time", and TEO's "Partial and Uncertain Dates" list;
     - ADR-0016 left the shape open;
     - the old and new registry text, quoted (ADR-0018);
     - `event_time.precision` stays an unvalidated string pending D33.
   - Status starts as Proposed.
 - [ ] **Step 2: Edit registry §7**
 - [ ] **Step 3: Adversarial review and approver sign-off; Status becomes Accepted**
-- [ ] **Step 4: Commit** `docs: ADR-0021 event_time.uncertainty (FP3)`
+- [ ] **Step 4: Commit** `docs: ADR-0021 FP3 -- partial-date instants and per-endpoint event and observation uncertainty`
 
 ### Task 8: `cric_core.temporal`
+
+Implements ADR-0021 (`decisions/0021-freeze-point-3-event-time-uncertainty.md`) and
+the registry §7 rules it quotes. Where this task and the ADR differ, the ADR governs.
 
 **Files:**
 - Create: `src/cric_core/temporal/__init__.py`
 - Test: `tests/temporal/test_temporal.py`
 
-**Interfaces:** Produces (all frozen, `extra="forbid"`, every datetime is a
-Pydantic `AwareDatetime`):
-- `EventTimeUncertainty(earliest: AwareDatetime, latest: AwareDatetime)`
-- `EventTime(start: AwareDatetime | None = None, end: AwareDatetime | None = None, precision: str | None = None, uncertainty: EventTimeUncertainty | None = None)`
-- `ObservationTime(start=None, end=None, acquisition_time: AwareDatetime | None = None)`
-- `ValidTime(valid_from: AwareDatetime | None = Field(None, alias="from"), to: AwareDatetime | None = None)`
+**Interfaces:** Produces (all models frozen, `extra="forbid"`):
+- `PartialTime = Annotated[str, AfterValidator(_check_partial_time)]`: accepts exactly
+  the five §7 forms (year, year-month, date, local timestamp, zoned timestamp) under the
+  BI/BO grammar. The validated value is the original string, unchanged (no parsing into
+  `datetime`, no normalisation).
+- `ZonedTimestamp = Annotated[StrictStr, AfterValidator(_check_zoned_timestamp)]` (CA):
+  only the zoned-timestamp form of the BI/BO grammar; strict `str` input, so a number
+  is rejected; the validated value is the original string, so `"2024-01-01T00:00Z"`
+  round-trips unchanged.
+- `UncertaintyPart(earliest: PartialTime | None = None, latest: PartialTime | None = None, earliest_exclusive: bool = False, latest_exclusive: bool = False, earliest_approximate: bool = False, latest_approximate: bool = False)` (CL)
+- `Uncertainty(start: UncertaintyPart | None = None, end: UncertaintyPart | None = None)`
+- `EventTime(start: PartialTime | None = None, end: PartialTime | None = None, instant: bool = False, start_approximate: bool = False, end_approximate: bool = False, precision: str | None = None, uncertainty: Uncertainty | None = None)`
+- `ObservationTime(start: PartialTime | None = None, end: PartialTime | None = None, instant: bool = False, start_approximate: bool = False, end_approximate: bool = False, acquisition_time: PartialTime | None = None, acquisition_approximate: bool = False, uncertainty: Uncertainty | None = None)`
+- Every boolean flag reads `null` as `False` (BD, AD13, AD14).
+- `ValidTime(valid_from: PartialTime | None = Field(None, alias="from"), to: PartialTime | None = None, from_approximate: bool = False, to_approximate: bool = False)`
   - `populate_by_name=True`; callers dump with `by_alias=True`.
-- `SystemTime(created_at=None, updated_at=None, superseded_at=None)`
+- `SystemTime(created_at: ZonedTimestamp | None = None, updated_at: ZonedTimestamp | None = None, superseded_at: ZonedTimestamp | None = None)` (BE, CA)
 - `Temporal(event_time: EventTime | None = None, observation_time: ObservationTime | None = None, valid_time: ValidTime | None = None, system_time: SystemTime | None = None)`
+
+**Validators:**
+1. **Grammar (BI, BO):** in `PartialTime`, as described above.
+2. **Closure (BD):**
+   - `extra="forbid"` everywhere;
+   - an `UncertaintyPart` has at least one bound;
+   - an exclusive or approximate flag set to `True` without its value or bound is
+     rejected (BD, AD14, CL);
+   - an `Uncertainty` has at least one part;
+   - with `instant` true, `end` and `uncertainty.end` are rejected (AD13);
+   - no temporal field marks inference: an inferred interval is bounds plus a
+     `ProvenanceRecord` (AD14), so an `inferred` key is rejected by `extra="forbid"`.
+3. **Ordering (BF, BH, BP, BR, BS, BV, BZ, CE, CF, CG, CJ, CK):** one helper,
+   `_offsets(lower, upper) -> OffsetInterval`. It returns the UTC offsets for which
+   some instant satisfies both constraints: an interval with open or closed ends,
+   possibly empty.
+   - Each constraint is a `PartialTime` plus a side and an exclusive flag.
+   - A lower constraint admits instants at or after the value's first instant. If it is
+     exclusive, it admits only instants after the value's whole period, or after its
+     one instant.
+   - An upper constraint is the mirror image.
+   - A year, year-month, date or minute-precision timestamp covers its whole period.
+   - Two zoned values, or two zoneless values compared on the wall clock (CK, even
+     across sides), do not depend on the offset: the result is every offset or none.
+   - A zoneless value against a zoned one reads the zoneless value at an unknown offset
+     `o`; the pair holds for a half-line of `o`.
+
+   Each value flagged approximate (`start_approximate`, `end_approximate`,
+   `acquisition_approximate`, `from_approximate`, `to_approximate`, or a part's
+   `earliest_approximate`/`latest_approximate`) contributes no constraint, on its own
+   (CE, CL). For each endpoint, the lower constraints are the unflagged nominal value
+   and the unflagged `earliest`, and the upper constraints are the unflagged nominal
+   value and the unflagged `latest`. With `instant` true, a
+   present `acquisition_time` is both a lower and an upper constraint of `start` (CF).
+
+   Within each of `event_time`, `observation_time` and `valid_time`, reject if any
+   pair's `_offsets` interval misses `[-12:00, +14:00]`. The pairs are:
+   - every lower/upper pair of the same endpoint (BP, BS, CF);
+   - every lower constraint of `start` against every upper constraint of `end` (BF,
+     BR);
+   - a non-instant `acquisition_time` as an upper constraint against `start`'s lower
+     constraints, and as a lower constraint against `end`'s upper constraints (BV).
+
+   This pairwise form is exactly equivalent to the §7 per-side shared-offset model,
+   never stricter and never looser (CJ), so no per-side intersection is computed.
+
+   For `valid_time`, `from` is the start and `to` is the end; it has no bounds. The
+   dimensions are not checked against each other.
+4. **`system_time` (BX, CA):** `created_at <= updated_at`, compared as instants; the
+   stored values stay the original strings.
+
+   These are `model_validator(mode="after")` checks.
 
 - [ ] **Step 1: Write the failing tests**
 
+One named test per ADR-0021 negative-test row.
+
 ```python
-UTC = timezone.utc
-t1, t2 = datetime(2024, 10, 1, tzinfo=UTC), datetime(2024, 10, 2, tzinfo=UTC)
+def ok(raw):
+    return Temporal.model_validate(raw)
 
-def test_full_block_round_trips_with_from_alias():
-    raw = {"event_time": {"start": t1, "end": t2, "uncertainty": {"earliest": t1, "latest": t2}},
-           "observation_time": {"acquisition_time": t1},
-           "valid_time": {"from": t1, "to": t2},
-           "system_time": {"created_at": t1}}
-    t = Temporal.model_validate(raw)
-    assert Temporal.model_validate(t.model_dump(by_alias=True, exclude_none=True)) == t
-    assert "from" in t.model_dump(by_alias=True, exclude_none=True)["valid_time"]
+def bad(raw):
+    with pytest.raises(ValidationError):
+        Temporal.model_validate(raw)
 
-@pytest.mark.parametrize("block,bad", [
-    ("event_time", {"start": t2, "end": t1}),
-    ("observation_time", {"start": t2, "end": t1}),
-    ("valid_time", {"from": t2, "to": t1}),
-    ("event_time", {"uncertainty": {"earliest": t2, "latest": t1}}),
-    ("system_time", {"created_at": t2, "updated_at": t1}),
+def test_year_only_event_is_kept_verbatim():
+    assert ok({"event_time": {"start": "1994"}}).event_time.start == "1994"
+
+def test_month_only_observation_is_kept_verbatim():
+    assert ok({"observation_time": {"start": "2002-08"}}).observation_time.start == "2002-08"
+
+def test_date_only_valid_time_is_kept_verbatim_with_from_alias():
+    t = ok({"valid_time": {"from": "2002-08-14", "to": "2002-08-14"}})
+    assert t.model_dump(by_alias=True, exclude_none=True)["valid_time"] == {"from": "2002-08-14", "to": "2002-08-14"}
+
+def test_local_time_is_kept_verbatim():
+    assert ok({"event_time": {"start": "1994-08-03T10:30:00"}}).event_time.start == "1994-08-03T10:30:00"
+
+def test_acquisition_known_between_two_dates_is_separate_from_event_time():  # AD12, AD13
+    t = ok({"event_time": {"start": "2002-08-09"},
+            "observation_time": {"instant": True,
+                                 "uncertainty": {"start": {"earliest": "2002-08-10", "latest": "2002-08-14"}}}})
+    assert t.event_time.start == "2002-08-09"
+    assert t.observation_time.instant is True
+    assert t.observation_time.uncertainty.start.earliest == "2002-08-10"
+
+@pytest.mark.parametrize("block", ["event_time", "observation_time"])
+def test_onset_only_instant_and_instant_with_an_end(block):  # AD13
+    onset = ok({block: {"start": "1994-08-03"}})
+    assert getattr(onset, block).instant is False and getattr(onset, block).end is None
+    assert getattr(ok({block: {"start": "1994-08-03", "instant": True}}), block).instant is True
+    bad({block: {"start": "1994-08-03", "instant": True, "end": "1994-08-04"}})
+    bad({block: {"start": "1994-08-03", "instant": True,
+                 "uncertainty": {"end": {"earliest": "1994-08-04"}}}})
+
+def test_about_august_1994_is_flagged_not_bounded():  # AD14, TEO :121
+    t = ok({"event_time": {"start": "1994-08", "start_approximate": True}})
+    assert t.event_time.start == "1994-08" and t.event_time.start_approximate is True
+    assert t.event_time.uncertainty is None
+    bad({"event_time": {"start_approximate": True}})
+
+def test_inferred_interval_is_bounds_and_no_temporal_inference_field():  # AD14, TEO :122
+    t = ok({"event_time": {"uncertainty": {"start": {"earliest": "1994-07", "latest": "1994-08"}}}})
+    assert t.event_time.uncertainty.start.latest == "1994-08"
+    bad({"event_time": {"inferred": True,
+                        "uncertainty": {"start": {"earliest": "1994-07", "latest": "1994-08"}}}})
+    # The lineage half lands with the CRICObject slice (CH); see the note after this block.
+
+def test_rainfall_with_uncertain_onset_and_end_is_lossless():
+    u = {"start": {"earliest": "2024-07-01T10:00:00+05:45", "latest": "2024-07-01T11:00:00+05:45"},
+         "end": {"earliest": "2024-07-01T14:00:00+05:45", "latest": "2024-07-01T15:00:00+05:45"}}
+    t = ok({"event_time": {"uncertainty": u}})
+    assert t.model_dump(exclude_defaults=True)["event_time"]["uncertainty"] == u
+
+@pytest.mark.parametrize("u", [
+    {"start": {"earliest": "1994-07", "latest": "1994-08"}},           # onset only
+    {"end": {"earliest": "2024-07-01T14:00:00+05:45"}},               # end only
+    {"start": {"latest": "1994-08-03", "latest_exclusive": True}},     # before
+    {"start": {"earliest": "1994-08-03", "earliest_exclusive": True}}, # after
+    {"start": {"earliest": "1994-08-03", "latest": "1994-08-03"}},     # equality, date
+    {"start": {"earliest": "1994-08-03T10:30Z", "latest": "1994-08-03T10:30Z"}},  # equality, timestamp
+    {"start": {"earliest": "1994-08-03", "earliest_exclusive": True,
+               "latest": "1994-08-05", "latest_exclusive": True}},     # 4 August remains
 ])
-def test_reversed_intervals_are_rejected(block, bad):
-    with pytest.raises(ValidationError):
-        Temporal.model_validate({block: bad})
+def test_valid_uncertainty(u):
+    ok({"event_time": {"uncertainty": u}})
 
-@pytest.mark.parametrize("block,bad", [
-    ("valid_time", {"open_ended": True}),            # ADR-0016 exclusion 1
-    ("observation_time", {"precision": "day"}),      # ADR-0016 exclusion 2
+@pytest.mark.parametrize("u", [
+    {"start": {"earliest": "1994-08-03", "latest": "1994-08-03", "latest_exclusive": True}},
+    {"start": {"earliest": "1994-08-03", "latest": "1994-08-03", "earliest_exclusive": True}},
+    {"start": {"earliest": "1994-08-03T10:30:00Z", "latest": "1994-08-03T10:30:00Z", "latest_exclusive": True}},
+    {"start": {"earliest": "1994-08-03", "earliest_exclusive": True,
+               "latest": "1994-08-04", "latest_exclusive": True}},
 ])
-def test_adr_0016_excluded_fields_are_rejected(block, bad):
-    with pytest.raises(ValidationError):
-        Temporal.model_validate({block: bad})
+def test_empty_part_is_rejected(u):  # BP
+    bad({"event_time": {"uncertainty": u}})
 
-def test_naive_datetime_is_rejected():  # Review Focus 2
-    with pytest.raises(ValidationError):
-        Temporal.model_validate({"event_time": {"start": datetime(2024, 10, 1)}})
+def test_strict_and_inclusive_bounds_are_distinct_and_null_flag_is_false():
+    a = ok({"event_time": {"uncertainty": {"start": {"latest": "1994-08-03"}}}})
+    b = ok({"event_time": {"uncertainty": {"start": {"latest": "1994-08-03", "latest_exclusive": True}}}})
+    c = ok({"event_time": {"uncertainty": {"start": {"latest": "1994-08-03", "latest_exclusive": None}}}})
+    assert a != b and a == c
+
+def test_orphan_exclusive_flag_is_rejected():  # BD
+    bad({"event_time": {"uncertainty": {"start": {"latest": "1994-08-03", "earliest_exclusive": True}}}})
+
+@pytest.mark.parametrize("block,raw,valid", [
+    ("event_time", {"start": "1994-08-03", "end": "1994-08-04"}, True),            # adjacent
+    ("event_time", {"start": "1994-08-04", "end": "1994-08-03"}, False),
+    ("event_time", {"start": "1994-08-03T23:59:59", "end": "1994-08-03"}, True),   # mixed zoneless
+    ("event_time", {"start": "1994-08-04T00:00:00", "end": "1994-08-03"}, False),
+    ("event_time", {"start": "1994-08-03", "end": "1994-08-02T10:00:00Z"}, True),  # offset extremes
+    ("event_time", {"start": "1994-08-03", "end": "1994-08-02T09:59:59Z"}, False),
+    ("event_time", {"start": "1994-08-04T11:59:59Z", "end": "1994-08-03"}, True),
+    ("event_time", {"start": "1994-08-04T12:00:00Z", "end": "1994-08-03"}, False),
+    ("observation_time", {"start": "1994-08-04", "end": "1994-08-03"}, False),
+    ("valid_time", {"from": "1994-08-04", "to": "1994-08-03"}, False),
+])
+def test_ordering(block, raw, valid):  # BF, BH
+    (ok if valid else bad)({block: raw})
+
+def test_offsets_per_side():  # CG: start side about -02:00, end side about -04:00
+    ok({"event_time": {"start": "2024-07-01T10:00", "end": "2024-07-01T11:00",
+        "uncertainty": {"start": {"earliest": "2024-07-01T12:00Z", "latest": "2024-07-01T12:00Z"},
+                        "end": {"earliest": "2024-07-01T15:00Z", "latest": "2024-07-01T15:00Z"}}}})
+
+@pytest.mark.parametrize("end,valid", [("2024-07-01T11:30:00Z", False), ("2024-07-01T12:30:00Z", True)])
+def test_local_start_with_zoned_bounds_against_zoned_end(end, valid):  # CJ: BR's direct zoned check
+    (ok if valid else bad)({"event_time": {"start": "2024-07-01T10:00:00", "end": end,
+        "uncertainty": {"start": {"earliest": "2024-07-01T12:00:00Z", "latest": "2024-07-01T12:00:00Z"}}}})
+
+@pytest.mark.parametrize("flag,valid", [(True, True), (False, False)])
+def test_approximate_values_are_never_hard_limits(flag, valid):  # CE
+    (ok if valid else bad)({"event_time": {"start": "1994-08", "start_approximate": flag,
+        "end": "1994-09-01", "uncertainty": {"start": {"earliest": "1994-09-01"}}}})
+    (ok if valid else bad)({"event_time": {"start": "1994-09-02",   # bound at a month edge
+        "uncertainty": {"start": {"latest": "1994-09-01", "latest_approximate": flag}}}})
+
+@pytest.mark.parametrize("start,valid", [("1994-08-25", True), ("1994-08-05", False)])
+def test_exact_bound_still_limits_beside_an_approximate_one(start, valid):  # CL
+    (ok if valid else bad)({"event_time": {"start": start, "uncertainty": {"start": {
+        "earliest": "1994-08-10", "latest": "1994-08-20", "latest_approximate": True}}}})
+
+@pytest.mark.parametrize("block,raw", [
+    ("valid_time", {"from_approximate": True}),
+    ("observation_time", {"acquisition_approximate": True}),
+    ("event_time", {"uncertainty": {"start": {"earliest": "1994-08-10", "latest_approximate": True}}}),
+])
+def test_orphan_approximate_flag_is_rejected(block, raw):  # CL
+    bad({block: raw})
+
+@pytest.mark.parametrize("ot,valid", [
+    ({"start": "2002-08-10T10:00:00Z", "acquisition_time": "2002-08-20T10:00:00Z"}, False),
+    ({"uncertainty": {"start": {"earliest": "2002-08-10T10:00:00Z", "latest": "2002-08-10T10:00:00Z"}},
+      "acquisition_time": "2002-08-20T10:00:00Z"}, False),
+    ({"start": "2002-08", "acquisition_time": "2002-08-12"}, True),
+    ({"start": "2002-08", "uncertainty": {"start": {"earliest": "2002-08-10", "latest": "2002-08-14"}},
+      "acquisition_time": "2002-08-12"}, True),
+])
+def test_instant_acquisition_is_the_same_moment(ot, valid):  # CF
+    (ok if valid else bad)({"observation_time": {"instant": True, **ot}})
+
+@pytest.mark.parametrize("et,valid", [
+    ({"uncertainty": {"start": {"earliest": "2024-08-10"}, "end": {"latest": "2024-08-05"}}}, False),
+    ({"uncertainty": {"start": {"earliest": "2024-08-01", "latest": "2024-08-06"}, "end": {"latest": "2024-08-05"}}}, True),
+])
+def test_joint_endpoints(et, valid):  # BR
+    (ok if valid else bad)({"event_time": et})
+
+@pytest.mark.parametrize("et,valid", [
+    ({"start": "1994-08-10", "uncertainty": {"start": {"latest": "1994-08-03"}}}, False),
+    ({"start": "1994-08", "uncertainty": {"start": {"earliest": "1994-08-15"}}}, True),
+])
+def test_nominal_overlaps_its_bounds(et, valid):  # BS
+    (ok if valid else bad)({"event_time": et})
+
+@pytest.mark.parametrize("v", ["1994-08-03T10:30", "1994-08-03T10:30Z"])
+def test_seconds_are_optional(v):  # BO
+    assert ok({"event_time": {"start": v}}).event_time.start == v
+
+@pytest.mark.parametrize("v", [
+    "1994-8", "1994-08-3", "1995-02-29", "1994-08-03T24:00:00Z",
+    "1994-08-03T10:30:00+15:00", "1994-08-03 10:30:00", "1994-08-03T10:30.5",
+    "1994-08-03T10:30-00:00", "0000", " 1994",
+])
+def test_grammar_rejections(v):  # BI, BO
+    bad({"event_time": {"start": v}})
+
+@pytest.mark.parametrize("acq,valid", [("2002-08-20", False), ("2002-08-12", True)])
+def test_acquisition_time_lies_within_the_observation(acq, valid):  # BV
+    (ok if valid else bad)({"observation_time": {"start": "2002-08-10", "end": "2002-08-14", "acquisition_time": acq}})
+
+def test_system_time_created_at_not_after_updated_at():  # BX
+    bad({"system_time": {"created_at": "2024-10-02T00:00:00Z", "updated_at": "2024-10-01T00:00:00Z"}})
+
+def test_system_time_must_be_zoned():  # BE
+    bad({"system_time": {"created_at": "1994-08-03T10:30:00"}})
+
+def test_system_time_is_a_verbatim_strict_string():  # CA
+    bad({"system_time": {"created_at": 1704067200}})
+    t = ok({"system_time": {"created_at": "2024-01-01T00:00Z"}})
+    assert t.system_time.created_at == "2024-01-01T00:00Z"
+    assert t.model_dump(exclude_none=True)["system_time"] == {"created_at": "2024-01-01T00:00Z"}
+
+@pytest.mark.parametrize("u", [{}, {"start": {}}, {"start": {"earliest": None}},
+                               {"start": {"earliest": "1994", "note": "x"}}])
+def test_uncertainty_closure(u):  # BD
+    bad({"event_time": {"uncertainty": u}})
+
+def test_omission_asserts_nothing():  # TEO :123, BM
+    ok({"event_time": {"uncertainty": None}})
+    assert ok({"valid_time": {"from": "2002-08-14"}}).valid_time.to is None
+
+@pytest.mark.parametrize("block,raw", [
+    ("valid_time", {"open_ended": True}),        # ADR-0016 exclusion 1
+    ("observation_time", {"precision": "day"}),  # ADR-0016 exclusion 2
+])
+def test_adr_0016_excluded_fields_are_rejected(block, raw):
+    bad({block: raw})
 
 def test_precision_is_an_unvalidated_string_pending_d33():
-    assert Temporal.model_validate({"event_time": {"precision": "season"}}).event_time.precision == "season"
+    assert ok({"event_time": {"precision": "season"}}).event_time.precision == "season"
 ```
 
+The inferred-interval lineage is not fully a Task 8 test (ruling CH). Its integration
+test lands with the CRICObject slice (PR 5, Task 13, in this plan). It covers the owning
+object's `record_ids` pointing to a `ProvenanceRecord` whose `object_id` equals the
+object's id, that record's `parents`, and a `transformation` naming the temporal
+inference. Which temporal field the record inferred is outside the current contract;
+the transformation text names it.
+
+The conflicting-dates row (two Claims) is not a Task 8 test. `Claim` has no subtype
+contract yet (see ADR-0021's two-Claim negative test, ruling BT); the test is deferred to PR 5's `Claim`
+work (ruling BY).
+
 - [ ] **Step 2: Run them and see them fail** (`ModuleNotFoundError: cric_core.temporal`)
-- [ ] **Step 3: Implement the six models**
-  - Interval checks are `model_validator(mode="after")` and apply only when both
-    ends are set.
-  - The docstring links ADR-0012, ADR-0016 and ADR-0021.
+- [ ] **Step 3: Implement the models and validators above**
+  - The module docstring links ADR-0012, ADR-0016 and ADR-0021.
 - [ ] **Step 4: Run the tests; they pass. Then run the full suite, ruff, mypy, and regenerate the README.**
 - [ ] **Step 5: Commit, push, `gh pr create` (PR 4 = Tasks 7 and 8), and wait**
 
@@ -707,7 +952,7 @@ How it behaves:
   - Lake and observation titles say "(fixture)".
   - Licence: `open_redistribution`.
   - Knowledge state: `candidate` / `deterministic_pipeline`.
-- Create: `tests/slice/test_slice.py`
+- Create: `tests/slice/test_slice.py`, including the inferred-interval lineage integration test (ADR-0021 ruling CH; see Task 8)
 - Modify: `README.md` (regenerated block, plus one line in the build status
   template, below)
 - Modify: `scripts/generate_build_status.py`: add a line
