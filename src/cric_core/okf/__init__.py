@@ -6,21 +6,28 @@ body. :func:`loads` builds one node from it; :func:`dumps` writes one back;
 
 Rules enforced here:
 
-- YAML is read with ``yaml.safe_load`` only, so a tag such as
-  ``!!python/object`` is refused, never run.
-- No value is coerced: an unquoted date or year loads as a YAML ``date`` or
-  ``int`` and fails the strict temporal strings (ADR-0021). OKF files quote
-  every temporal value; :func:`dumps` does so itself.
+- YAML is read with a ``yaml.SafeLoader`` subclass, so a tag such as
+  ``!!python/object`` is refused, never run. It also refuses anchors and
+  aliases (an alias bomb fails at once; :func:`dumps` never writes one),
+  merge keys (``<<``) and repeated keys (ADR-0019).
+- No temporal value is coerced. In a CRICObject an unquoted date or year loads
+  as a YAML ``date`` or ``int`` and fails the strict temporal strings
+  (ADR-0021). In a ProvenanceRecord, whose Freeze Point 4 ``retrieved_at`` is
+  a lax ``datetime``, every datetime-typed field must be a YAML string and no
+  value anywhere may be a YAML ``date`` or ``datetime``. Other Pydantic
+  coercion is the models' own. OKF files quote every temporal value;
+  :func:`dumps` does so itself.
 - The loader dispatches on the file's ``type`` through the ``types`` map and
   never falls back to a base class (ADR-0019). ``DataAsset`` is not a default
   type: its URI and hash keys are a subtype contract outside Freeze Point 2.
-- A ``ProvenanceRecord`` file may carry no top-level key outside the record's
-  fields, and its ID must use the ``provenance_record`` segment: core segments
+- A ``ProvenanceRecord`` file may carry no key, at any depth, outside the
+  fields of the record and its sub-models, and its ID must use the ``provenance_record`` segment: core segments
   are reserved (ADR-0020 decision 4).
 - A set ``provenance.content_sha256`` must match the SHA-256 of the body, with
   ``\\r\\n`` normalised to ``\\n``.
 - :func:`check_graph` applies the validation boundary of ADR-0019 Decision 3:
-  references must resolve, records must describe the object naming them, and
+  references (a record's ``object_id`` included) must resolve, records must
+  describe the object naming them, and
   every lineage branch must end at a Source without a cycle. A Source may
   itself carry lineage references; they are checked for dangling IDs, but a
   lineage path stops at the first Source and never follows them (ADR-0019).
@@ -33,14 +40,18 @@ See ``decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md``,
 from __future__ import annotations
 
 import hashlib
+import types as _types
+import typing
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Hashable, Iterable, Mapping
+from datetime import date
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Final, NamedTuple
 
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
+from yaml.constructor import ConstructorError
 
 from cric_core.identifiers import CricId, InvalidCricId
 from cric_core.objects import CRICObject, Entity, Observation, SourceObject
@@ -72,6 +83,47 @@ DEFAULT_TYPES: Final[Mapping[str, type[CRICObject]]] = MappingProxyType(
 )
 
 
+_MERGE_TAG: Final = "tag:yaml.org,2002:merge"
+
+
+class _OkfLoader(yaml.SafeLoader):
+    """``SafeLoader`` that also refuses anchors, aliases, merge keys and
+    repeated keys."""
+
+    def compose_node(self, parent: Any, index: Any) -> Any:
+        event = self.peek_event()
+        mark: Any = event.start_mark
+        if isinstance(event, yaml.AliasEvent):
+            raise ConstructorError(
+                None, None, f"YAML alias *{event.anchor} is not allowed", mark
+            )
+        anchor = getattr(event, "anchor", None)
+        if anchor is not None:
+            raise ConstructorError(
+                None,
+                None,
+                f"YAML anchor &{anchor} is not allowed (no alias may refer to it)",
+                mark,
+            )
+        return super().compose_node(parent, index)
+
+    def construct_mapping(self, node: Any, deep: bool = False) -> Any:
+        seen: set[Any] = set()
+        for key_node, _ in node.value:
+            if key_node.tag == _MERGE_TAG:
+                raise ConstructorError(
+                    None, None, "YAML merge key '<<' is not allowed", key_node.start_mark
+                )
+            key = self.construct_object(key_node, deep=True)
+            if isinstance(key, Hashable) and key in seen:
+                raise ConstructorError(
+                    None, None, f"repeated key {key!r}", key_node.start_mark
+                )
+            if isinstance(key, Hashable):
+                seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
 def _split(text: str) -> tuple[str, str]:
     """Split ``text`` into frontmatter and body; ``\\n`` or ``\\r\\n`` lines."""
     first = text.find("\n")
@@ -93,7 +145,7 @@ def _split(text: str) -> tuple[str, str]:
 def _load(text: str, types: Mapping[str, type[CRICObject]]) -> OkfDocument:
     raw, body = _split(text)
     try:
-        data = yaml.safe_load(raw)
+        data = yaml.load(raw, Loader=_OkfLoader)  # a SafeLoader subclass
     except yaml.YAMLError as exc:
         raise OkfError(f"the frontmatter is not valid safe YAML: {exc}") from exc
     if not isinstance(data, dict):
@@ -136,11 +188,61 @@ def _load(text: str, types: Mapping[str, type[CRICObject]]) -> OkfDocument:
     return OkfDocument(node, body)
 
 
-def _load_record(data: dict[Any, Any]) -> ProvenanceRecord:
-    # The Freeze Point 4 model does not forbid extras, so check them here.
-    extra = sorted(str(key) for key in data if key not in ProvenanceRecord.model_fields)
+def _models_in(annotation: Any) -> list[type[BaseModel]]:
+    """The BaseModel classes in a field annotation (through ``X | None``)."""
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return [annotation]
+    if typing.get_origin(annotation) in (typing.Union, _types.UnionType):
+        return [m for arg in typing.get_args(annotation) for m in _models_in(arg)]
+    return []
+
+
+def _is_datetime(annotation: Any) -> bool:
+    if isinstance(annotation, type):
+        return issubclass(annotation, date)
+    return any(_is_datetime(arg) for arg in typing.get_args(annotation))
+
+
+def _check_record_keys(model: type[BaseModel], data: Mapping[Any, Any], path: str) -> None:
+    """Reject unknown keys at any depth, and datetime fields that are not
+    strings. The Freeze Point 4 models neither forbid extras nor are strict."""
+    fields = model.model_fields
+    known = set(fields) | {f.alias for f in fields.values() if f.alias}
+    extra = sorted(f"{path}{key}" for key in map(str, data) if key not in known)
     if extra:
         raise OkfError(f"unknown ProvenanceRecord keys: {extra}")
+    for name, field in fields.items():
+        key = field.alias or name
+        if key not in data or data[key] is None:
+            continue
+        value = data[key]
+        if _is_datetime(field.annotation) and not isinstance(value, str):
+            raise OkfError(
+                f"ProvenanceRecord {path}{key} must be a quoted YAML string, "
+                f"got {type(value).__name__} {value!r}"
+            )
+        if isinstance(value, Mapping):
+            for sub in _models_in(field.annotation):
+                _check_record_keys(sub, value, f"{path}{key}.")
+
+
+def _no_yaml_timestamps(value: Any, path: str) -> None:
+    if isinstance(value, date):
+        raise OkfError(
+            f"ProvenanceRecord {path.rstrip('.')} is an unquoted YAML "
+            f"{type(value).__name__}; OKF quotes every temporal value"
+        )
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            _no_yaml_timestamps(item, f"{path}{key}.")
+    elif isinstance(value, list):
+        for n, item in enumerate(value):
+            _no_yaml_timestamps(item, f"{path}[{n}].")
+
+
+def _load_record(data: dict[Any, Any]) -> ProvenanceRecord:
+    _check_record_keys(ProvenanceRecord, data, "")
+    _no_yaml_timestamps(data, "")
     segment = CORE_TYPE_SPECS[_RECORD].id_segment
     record_id = data.get("id")
     try:
@@ -237,7 +339,9 @@ def check_graph(docs: Iterable[OkfDocument]) -> list[GraphProblem]:
     unresolved: set[str] = set()
     for node_id, node in nodes.items():
         if isinstance(node, ProvenanceRecord):
-            refs = [("parents", i) for i in node.parents]
+            # human_reviews is free text in the FP4 model, so it is not checked.
+            refs = [("object_id", node.object_id)]
+            refs += [("parents", i) for i in node.parents]
             refs += [("source.node_ids", i) for i in node.source.node_ids]
             found += [
                 GraphProblem(node_id, "dangling_reference", f"{field} {ref} is not loaded")

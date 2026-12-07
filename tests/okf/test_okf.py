@@ -6,6 +6,7 @@ record and lineage checks (ADR-0019 Decision 3 and its negative tests).
 """
 
 import hashlib
+import time
 
 import pytest
 
@@ -122,10 +123,11 @@ def obs_text(**replace):
     return text
 
 
-def rejects(text, msg, **kwargs):
+def rejects(text, *msgs, **kwargs):
     with pytest.raises(OkfError) as exc:
         loads(text, **kwargs)
-    assert msg in str(exc.value), str(exc.value)
+    for msg in msgs:
+        assert msg in str(exc.value), str(exc.value)
 
 
 # --- interface ------------------------------------------------------------
@@ -230,13 +232,13 @@ def test_types_mapping_is_used_for_dispatch():
 def test_provenance_record_with_reserved_segment():
     claim_id = "CRIC:core:claim:01HZY3K7Q8M2N4P6R8T0V2W4XA"
     text = dumps(doc(make_record())).replace(R, claim_id)
-    rejects(text, "provenance_record")
+    rejects(text, "reserved", "'claim'")
 
 
 def test_python_object_tag_is_refused(tmp_path):
     marker = tmp_path / "ran"
     text = frontmatter(f'x: !!python/object/apply:os.system ["touch {marker}"]\n')
-    rejects(text, "YAML")
+    rejects(text, "python/object")
     assert not marker.exists()
 
 
@@ -262,7 +264,7 @@ def test_unquoted_date_is_not_coerced():
     text = obs_text(
         **{"acquisition_time: '2024-09-14T05:10:00Z'": "acquisition_time: 2024-09-14"}
     )
-    rejects(text, "acquisition_time")
+    rejects(text, "acquisition_time", "valid string")
 
 
 def test_unquoted_year_is_not_coerced():
@@ -271,7 +273,7 @@ def test_unquoted_year_is_not_coerced():
             "temporal:\n": "temporal:\n  event_time:\n    start: 1994\n",
         }
     )
-    rejects(text, "event_time")
+    rejects(text, "event_time", "valid string")
 
 
 def test_content_hash_matches():
@@ -462,3 +464,90 @@ def test_result_is_sorted():
     keys = [(p.node_id, p.kind) for p in result]
     assert keys == sorted(keys)
     assert keys == [(A, "lineage_cycle"), (B, "dangling_reference"), (B, "lineage_cycle")]
+
+
+# --- loader hardening -------------------------------------------------------
+
+
+def test_alias_bomb_fails_fast():
+    bomb = "l0: &l0 [x, x, x, x, x, x, x, x, x, x]\n" + "".join(
+        f"l{i}: &l{i} [{', '.join([f'*l{i - 1}'] * 10)}]\n" for i in range(1, 9)
+    )
+    start = time.monotonic()
+    rejects(frontmatter(bomb), "alias")
+    assert time.monotonic() - start < 1.0
+
+
+def test_alias_is_refused():
+    text = obs_text(**{"title: Lake area\n": "title: Lake area\ntags: *t\n"})
+    rejects(text, "alias *t")
+
+
+def test_alias_in_geometry_is_refused():
+    geometry = (
+        "spatial:\n  geometry:\n    type: Point\n    a: &a [1, 1]\n    b: [*a, *a]\n"
+    )
+    start = time.monotonic()
+    rejects(obs_text(**{"title: Lake area\n": "title: Lake area\n" + geometry}), "anchor &a")
+    assert time.monotonic() - start < 1.0
+
+
+def test_merge_key_is_refused():
+    text = obs_text(**{"title: Lake area\n": "title: Lake area\n<<: {quality: x}\n"})
+    rejects(text, "merge key")
+
+
+def test_repeated_key_is_refused():
+    other = "CRIC:core:observation:01HZY3K7Q8M2N4P6R8T0V2W4X9"
+    text = obs_text(**{"title: Lake area\n": f"title: Lake area\nid: {other}\n"})
+    rejects(text, "repeated key 'id'")
+
+
+def test_repeated_nested_key_is_refused():
+    text = obs_text(**{"  origin: human\n": "  origin: human\n  origin: agent\n"})
+    rejects(text, "repeated key 'origin'")
+
+
+def record_text(**replace):
+    text = dumps(doc(make_record()))
+    for old, new in replace.items():
+        assert old in text, old
+        text = text.replace(old, new)
+    return text
+
+
+def test_nested_record_key_in_transformation():
+    rejects(record_text(parents="transformation:\n  sofware: X\nparents"), "transformation.sofware")
+
+
+def test_nested_record_key_in_source():
+    rejects(record_text(**{"source:\n": f"source:\n  uri:\n  - {S}\n"}), "source.uri")
+
+
+def test_unquoted_record_retrieved_at():
+    text = record_text(**{"'2026-09-05T10:00:00Z'": "2026-09-05T10:00:00Z"})
+    rejects(text, "acquisition.retrieved_at", "quoted YAML string")
+
+
+def test_integer_record_retrieved_at():
+    text = record_text(**{"'2026-09-05T10:00:00Z'": "1700000000"})
+    rejects(text, "acquisition.retrieved_at", "quoted YAML string")
+
+
+def test_unquoted_date_in_record_parameters():
+    text = record_text(parents="transformation:\n  parameters:\n    when: 2002-08-14\nparents")
+    rejects(text, "transformation.parameters.when", "unquoted YAML date")
+
+
+def test_record_with_quoted_values_still_loads():
+    text = record_text(
+        parents="transformation:\n  software: X\n  parameters:\n    when: '2002-08-14'\nparents"
+    )
+    assert loads(text).node.transformation.parameters == {"when": "2002-08-14"}
+
+
+def test_orphan_record_object_id():
+    rec = make_record(object_id=UNKNOWN)
+    result = check_graph([doc(make_source()), doc(rec)])
+    assert problems(result) == [(R, "dangling_reference")]
+    assert "object_id" in result[0].detail and UNKNOWN in result[0].detail
