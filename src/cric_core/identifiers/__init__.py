@@ -2,7 +2,12 @@
 
 Parses and validates the identifier grammar of Architecture Freeze Point 1.
 Core namespaces are a closed set; any other well-formed namespace is a domain
-namespace. Comparison is byte-exact and nothing is normalised on read.
+namespace. Comparison is byte-exact and nothing is normalised on read. Every
+segment is matched whole (``fullmatch``), so no trailing newline is accepted.
+
+This checks syntax only. It does not resolve what a type segment means (that
+is the type registry, ADR-0004 decisions 5-6) or who may mint under a
+namespace (registration and review, ADR-0020).
 
 See ``decisions/0004-freeze-point-1-identifier-format.md`` and
 ``decisions/0020-freeze-point-1-domain-namespaces.md``.
@@ -34,10 +39,10 @@ CORE_NAMESPACES: Final[frozenset[str]] = frozenset(
 _NAMESPACE_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
 
 # The type segment is format-checked only; no type-registry lookup here.
-_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
+_TYPE_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
 
 # ADR-0004 decision 1: Crockford Base32, uppercase canonical, excludes I, L, O, U.
-_ULID_PATTERN = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
+_ULID_PATTERN = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 
 
 class InvalidCricId(ValueError):
@@ -80,10 +85,10 @@ class CricId:
                 f"namespace {namespace!r} does not match ^[a-z][a-z0-9_]*$"
             )
 
-        if not _TYPE_PATTERN.match(type_):
+        if not _TYPE_PATTERN.fullmatch(type_):
             raise InvalidCricId(f"type {type_!r} does not match ^[a-z][a-z0-9_]*$")
 
-        if not _ULID_PATTERN.match(ulid):
+        if not _ULID_PATTERN.fullmatch(ulid):
             raise InvalidCricId(
                 f"ulid {ulid!r} is not 26 uppercase Crockford Base32 characters"
             )

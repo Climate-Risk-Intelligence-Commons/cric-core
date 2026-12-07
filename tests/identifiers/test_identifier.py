@@ -46,7 +46,7 @@ def test_any_wellformed_non_core_namespace_is_a_domain(ns):
     assert CricId.parse(f"CRIC:{ns}:event:{VALID_ULID}").is_domain_namespace is True
 
 
-@pytest.mark.parametrize("ns", ["Flood", "1flood", "flo-od", "flo od", ""])
+@pytest.mark.parametrize("ns", ["Flood", "1flood", "flo-od", "flo od", "", "flöod"])
 def test_malformed_namespace_is_rejected(ns):
     with pytest.raises(InvalidCricId):
         CricId.parse(f"CRIC:{ns}:event:{VALID_ULID}")
@@ -56,6 +56,46 @@ def test_namespace_with_trailing_newline_is_rejected():
     # `$` matches before a trailing newline; the namespace check must not.
     with pytest.raises(InvalidCricId):
         CricId.parse(f"CRIC:flood\n:event:{VALID_ULID}")
+
+
+def test_type_with_trailing_newline_is_rejected():
+    # Controller ruling AJ: `$` matches before a trailing newline.
+    with pytest.raises(InvalidCricId):
+        CricId.parse(f"CRIC:flood:event\n:{VALID_ULID}")
+
+
+def test_ulid_with_trailing_newline_is_rejected():
+    # Controller ruling AJ: the last segment must not end in "\n".
+    with pytest.raises(InvalidCricId):
+        CricId.parse(f"CRIC:flood:event:{VALID_ULID}\n")
+
+
+def test_domain_namespace_source_id_is_a_domain_id():
+    # Controller ruling AG: a type segment names a type globally, so
+    # `source` here is the core Source type, in a domain namespace.
+    result = CricId.parse(f"CRIC:flood:source:{VALID_ULID}")
+
+    assert result.type == "source"
+    assert result.is_domain_namespace is True
+
+
+def test_core_set_is_pinned_and_flood_is_a_domain():
+    # Controller ruling AH: a minted ID's classification never changes, and
+    # a stem in domain use can never join core. This pins the set; the real
+    # guarantee is governance (a migration ADR that checks the namespace
+    # registry first), not this test.
+    assert "flood" not in CORE_NAMESPACES
+    assert CricId.parse(f"CRIC:flood:event:{VALID_ULID}").is_domain_namespace is True
+    assert len(CORE_NAMESPACES) == 10
+
+
+def test_parser_accepts_core_namespace_from_any_caller():
+    # Controller ruling AI, negative scenario: a domain repository minting
+    # under `core` is syntactically valid. The parser accepts it; refusing
+    # it is the job of registration and review, not of this parser.
+    result = CricId.parse(f"CRIC:core:claim:{VALID_ULID}")
+
+    assert result.is_domain_namespace is False
 
 
 def test_core_namespaces_constant_is_exactly_the_ten_stems():

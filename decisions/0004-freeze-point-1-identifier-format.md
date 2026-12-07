@@ -1,6 +1,6 @@
 # ADR-0004: Freeze Point 1 — Object Identifier Format
 
-- **Status:** Accepted — Architecture Freeze Point 1 (decision 2 superseded by ADR-0020)
+- **Status:** Accepted — Architecture Freeze Point 1 (decision 2 superseded and namespace production widened to allow "_" by ADR-0020)
 - **Approver:** Ashley
 - **Date:** 2026-08-29
 - **Evidence:** see Ratification chain below — every step cites its channel event id.
