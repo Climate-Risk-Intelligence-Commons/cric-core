@@ -21,7 +21,7 @@ requires-python = ">=3.12"
 # 2.x. Applications pin; libraries constrain (Coordinator's ruling,
 # WP-40 review).
 # PyYAML reads and writes OKF frontmatter (cric_core.okf, ADR-0019); safe_load only.
-# jsonschema (dev) is for the planned JSON Schema tests.
+# A pydantic upgrade can change the generated schemas/ and turn the Schema freshness check red: regenerate in the bump commit.
 dependencies = ["pydantic>=2.13.5,<3", "pyyaml>=6.0.2,<7"]
 
 [project.optional-dependencies]

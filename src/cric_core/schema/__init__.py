@@ -4,9 +4,25 @@ Exports one schema per model in :data:`EXPORTED`. Output is deterministic
 (sorted keys, two-space indent, trailing newline) so the CI drift check
 (``python -m cric_core.schema --check``) never flaps.
 
-The schema is a structural subset. The type map (a ``ClassVar``) and the
-lineage rule (a validator) cannot be expressed; per-object Pydantic
-validation and ``check_graph`` are the authority.
+The schema carries structure and key closure only. Everything below is
+enforced in Python only, and the Pydantic models are the authority:
+
+- the temporal string grammar, ordering and ``from <= to``;
+- the CRIC id pattern;
+- type and class ownership, and the type map (a ``ClassVar``);
+- lineage;
+- every ``model_validator`` cross-field check.
+
+A schema-valid document can therefore still fail Pydantic validation or
+``check_graph``; never treat the schema as a validator of record.
+
+Pydantic drift: a pydantic upgrade can change the generated schemas and turn
+the Schema freshness check red. When that happens, regenerate in the same
+commit as the version bump and review the diff. Pydantic is not pinned
+exactly (see ``pyproject.toml``).
+
+``--check`` reports a missing or differing expected file, and any unexpected
+``*.schema.json`` in the directory; other files are ignored.
 """
 
 import argparse
@@ -57,6 +73,11 @@ def _drifted(out_dir: Path) -> list[str]:
         path = out_dir / name
         if not path.is_file() or path.read_text(encoding="utf-8") != text:
             drifted.append(name)
+    if out_dir.is_dir():
+        expected = set(export_schemas())
+        drifted.extend(
+            p.name for p in sorted(out_dir.glob("*.schema.json")) if p.name not in expected
+        )
     return drifted
 
 

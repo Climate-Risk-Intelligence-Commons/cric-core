@@ -46,8 +46,9 @@ def test_valid_time_uses_from_alias() -> None:
     entry = defs["RelationshipEntry"]["properties"]["valid_time"]
     assert entry["anyOf"][0] == {"$ref": "#/$defs/ValidTime"}
     props = defs["ValidTime"]["properties"]
-    assert "from" in props
-    assert "valid_from" not in props
+    assert set(props) == {"from", "to", "from_approximate", "to_approximate"}
+    temporal = defs["Temporal"]["properties"]["valid_time"]
+    assert temporal["anyOf"][0] == {"$ref": "#/$defs/ValidTime"}
 
 
 def test_confidence_is_object_with_required_value_and_scale() -> None:
@@ -83,3 +84,26 @@ def test_check_reports_missing_file(tmp_path: Path) -> None:
 def test_default_write_then_check(tmp_path: Path) -> None:
     assert main(["--out", str(tmp_path)]) == 0
     assert {p.name for p in tmp_path.iterdir()} == EXPECTED_NAMES
+
+
+def test_observation_value_is_number() -> None:
+    schema = json.loads(export_schemas()["Observation.schema.json"])
+    assert schema["properties"]["value"]["type"] == "number"
+
+
+def test_check_reports_unexpected_schema_file_and_ignores_others(tmp_path: Path) -> None:
+    write_schemas(tmp_path)
+    (tmp_path / "notes.txt").write_text("x")
+    assert main(["--check", "--out", str(tmp_path)]) == 0
+    (tmp_path / "Stray.schema.json").write_text("{}")
+    assert main(["--check", "--out", str(tmp_path)]) == 1
+
+
+def test_check_nonexistent_out_dir(tmp_path: Path) -> None:
+    assert main(["--check", "--out", str(tmp_path / "nope")]) == 1
+
+
+def test_committed_schemas_match_export() -> None:
+    root = Path(__file__).resolve().parents[2] / "schemas"
+    on_disk = {p.name: p.read_text(encoding="utf-8") for p in root.glob("*.schema.json")}
+    assert on_disk == export_schemas()
