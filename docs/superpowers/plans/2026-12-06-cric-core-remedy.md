@@ -706,6 +706,31 @@ work (ruling BY).
 
 ## PR 5: CRICObject and the slice (branch `feat/cricobject-slice`)
 
+**This is a Freeze Point PR.** It implements Freeze Point 2 (ADR-0019) and takes the
+first step on D37 under Freeze Point 1 (ADR-0020, ADR-0004 decisions 5–6). Per
+`AGENTS.md` §7 and §19 it needs a different-engine adversarial review, recorded in the
+PR body, before the approver merges (Task 13, Step 7).
+
+**Contracts this PR implements, which outrank this plan (`AGENTS.md` §3):** ADR-0019
+(FP2: `CRICObject`, OKF frontmatter, decisions AD1–AD8, controller rulings P, R–AE),
+ADR-0020 (FP1 amendment: rulings AG–AX), ADR-0021 (FP3 amendment, already implemented
+as `cric_core.temporal`). The conflicts reconciled into Tasks 9–13 are tabulated in
+`.superpowers/sdd/2026-12-06-cric-core-remedy/pr5-preflight-table.md`.
+
+**OPEN items (pending controller ruling).** Each is implemented as the recommended
+answer and labelled where it lands, so a different ruling changes one named test:
+
+- **OPEN-1:** `verification.verified_at` is a `ZonedTimestamp` (Task 9).
+- **OPEN-2:** `epistemic.confidence` requires `value` and `scale`; `method` is optional (Task 9).
+- **OPEN-3:** relationship `confidence` stays in `[0, 1]` (Task 9).
+- **OPEN-4:** an Observation's `observation_time` must assert something (Task 10).
+- **OPEN-5:** `SourceObject` has no `publisher` (Task 10).
+- **OPEN-6:** the D37 first step is a stored core type map plus per-class extension
+  specs, with no experimental-type mechanism and no domain registration list; D37
+  stays open (Task 10).
+- **OPEN-7:** a Source may carry `parent_nodes` or records; no validator forbids it
+  (Tasks 10–11).
+
 ### Task 9: Object blocks (`cric_core.objects.blocks`)
 
 **Files:**
@@ -714,104 +739,260 @@ work (ruling BY).
 - Test: `tests/objects/test_blocks.py`
 
 **Interfaces:** Consumes `KnowledgeStateStatus`, `Origin`, `VerificationMethod`
-(`knowledge_state`), `LicenceStatus` (`provenance`), `RelationshipPredicate`
-(`relationships`), `ValidTime` (Task 8) and `CricId` (Task 6). Produces:
-- `EpistemicStatus(StrEnum)`: `observed, reported, derived, inferred, simulated, hypothesised, disputed, unknown`
-- `NegativeCaseValue(StrEnum)`: `confirmed_negative, probable_negative, no_known_event, unknown, unobserved, not_applicable`
-- `Verification(method: VerificationMethod | None = None, verified_by: str | None = None, verified_at: AwareDatetime | None = None)`
-- `KnowledgeStateBlock(status: KnowledgeStateStatus, origin: Origin, verification: Verification | None = None)`
-- `ObjectLicensing(licence: LicenceStatus, licence_uri: str | None = None, attribution: str | None = None, redistribution: str | None = None, derivative_use: str | None = None, notes: str | None = None)`
-- `RelationshipEntry(predicate: RelationshipPredicate, target: str, confidence: float | None = None, status: KnowledgeStateStatus | None = None, source_nodes: tuple[str, ...] = (), valid_time: ValidTime | None = None)`
+(`cric_core.knowledge_state`), `LicenceStatus` (`cric_core.provenance`),
+`RelationshipPredicate` (`cric_core.relationships`), `ValidTime` and `ZonedTimestamp`
+(`cric_core.temporal`) and `CricId` (`cric_core.identifiers`). Every model is
+`ConfigDict(frozen=True, extra="forbid")`. Produces:
+- `FiniteFloat`: `Annotated[float, ...]`. A `BeforeValidator` rejects `bool` and
+  `str` before float coercion (Pydantic's lax `float` turns `true` into `1.0`), and an
+  `AfterValidator` requires `math.isfinite`. Used for every number in this module and
+  in `Observation`.
+- `EpistemicStatus(StrEnum)`: `observed, reported, derived, inferred, simulated, hypothesised, disputed, unknown` (registry §5)
+- `NegativeCaseValue(StrEnum)`: `confirmed_negative, probable_negative, no_known_event, unknown, unobserved, not_applicable` (registry §6)
+- `Verification(method: VerificationMethod | None = None, verified_by: str | None = None, verified_at: ZonedTimestamp | None = None)`
+  - **OPEN-1:** `verified_at` is a verbatim zoned-timestamp string, like `system_time`
+    (ADR-0021 BE, CA), not an `AwareDatetime`.
+- `KnowledgeStateBlock(status: KnowledgeStateStatus, origin: Origin, verification: Verification | None = None)` (registry §4; ADR-0019 `:31`)
+- `ObjectLicensing(licence: LicenceStatus, licence_uri: str | None = None, attribution: str | None = None, redistribution: str | None = None, derivative_use: str | None = None, notes: str | None = None)` (ADR-0019 `:34`, Decision 4)
+- `RelationshipEntry(predicate: RelationshipPredicate, target: str, confidence: FiniteFloat | None = None, status: KnowledgeStateStatus | None = None, source_nodes: tuple[str, ...] = (), valid_time: ValidTime | None = None)` (ADR-0019 `:35`)
   - `target` and each `source_nodes` entry must parse as `CricId`;
-  - `confidence` must be in `[0, 1]`.
-- `SpatialBlock(centroid: tuple[float, float] | None = None, bbox: tuple[float, float, float, float] | None = None, crs: str = "EPSG:4326", geometry_ref: str | None = None)`
-  - Order is lon, lat. When `crs == "EPSG:4326"`: lon in `[-180, 180]`,
-    lat in `[-90, 90]`.
-  - bbox is `(min_lon, min_lat, max_lon, max_lat)`, with min ≤ max.
-- `EpistemicBlock(status: EpistemicStatus, confidence: float | None = None, confidence_method: str | None = None, completeness: str | None = None)`
-- `ProvenancePointer(record_ids: tuple[str, ...] = (), source_nodes: tuple[str, ...] = (), parent_nodes: tuple[str, ...] = (), content_sha256: str | None = None)`
+  - **OPEN-3:** `confidence` must be in `[0, 1]`;
+  - `valid_time` is `cric_core.temporal.ValidTime`, which accepts and emits only
+    the key `from` (never `valid_from`);
+  - there is no `evidence` key (D19 open), so one is rejected.
+- `SpatialBlock` (ADR-0019 `:36`, AD4; ADR-0015). Every key is optional:
+  - `geometry: dict[str, JsonValue] | None = None`: inline GeoJSON geometry. Its
+    `type` must be one of `Point, MultiPoint, LineString, MultiLineString, Polygon,
+    MultiPolygon, GeometryCollection`. Deeper GeoJSON validation is out of scope.
+    This dict is the one mutable container in the module, a documented gap like
+    FP4's `Transformation.parameters`.
+  - `geometry_ref: str | None = None`
+  - `centroid: tuple[FiniteFloat, FiniteFloat] | None = None`, order lon, lat.
+  - `bbox: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None`:
+    `(min_lon, min_lat, max_lon, max_lat)`, min ≤ max.
+  - `crs: str = "EPSG:4326"`; `None` is rejected by type, so a geometry or centroid
+    can never have an empty CRS (ADR-0015 Consequence 5).
+  - `elevation_m: FiniteFloat | None = None`
+  - `administrative_units: tuple[str, ...] = ()`, `basin_ids: tuple[str, ...] = ()`
+    (free strings: not parsed as `CricId`).
+  - When `crs == "EPSG:4326"`: lon in `[-180, 180]`, lat in `[-90, 90]`.
+  - `geometry` set requires `crs == "EPSG:4326"` (GeoJSON mandates WGS84, ADR-0015
+    Decision 2).
+- `Confidence(value: FiniteFloat, scale: str, method: str | None = None)` (AD6)
+  - **OPEN-2:** `value` and `scale` are required and `scale` is non-empty: `scale`
+    carries the meaning (ADR-0019 `:111`). `scale` is free text (AD6).
+- `EpistemicBlock(status: EpistemicStatus, confidence: Confidence | None = None, uncertainty: str | None = None, completeness: str | None = None)` (registry §5; ADR-0019 `:37`)
+  - There is no `confidence_method` key; it is rejected.
+- `ProvenancePointer(record_ids: tuple[str, ...] = (), source_nodes: tuple[str, ...] = (), parent_nodes: tuple[str, ...] = (), content_sha256: str | None = None)` (ADR-0019 Decision 3)
   - Every ID must parse as `CricId`;
   - `content_sha256` must match `^[0-9a-f]{64}$`.
+  - **AD7 at object level.** These four keys are the whole embedded form, so it can
+    record only plain "derived from these nodes" lineage. `extra="forbid"` rejects
+    every key ADR-0019 Decision 7 moved to the record: `transformations`, `software`,
+    `software_version`, `agent_run_id`, `human_review_ids` and `source_uris`. That is
+    the whole per-object enforcement of AD7. Whether an object that *was* transformed
+    also has a record is not schema-checkable (ruling T): review checks it.
 
 - [ ] **Step 1: Write the failing tests**
-  - **Valid:** one valid construction per block.
+  - **Valid:** one valid construction per block, plus:
+    - `Confidence(value=4, scale="1_to_5_ordinal", method="expert_assessment")`
+      (ADR-0019 `:111`);
+    - a `SpatialBlock` with `geometry_ref`, `centroid`, `elevation_m`, `basin_ids`
+      and `administrative_units` (the GlacialLake identity set, ADR-0019 `:127`);
+    - a `SpatialBlock` with `geometry={"type": "Point", "coordinates": [86.9, 27.9]}`;
+    - `RelationshipEntry` `{predicate: fed_by, target: <id>, confidence: 0.9,
+      status: accepted, source_nodes: [<id>], valid_time: {from: "2002-08-14"}}`
+      validates (ADR-0019 `:126`), and its `model_dump(mode="json", by_alias=True)`
+      has `valid_time == {"from": "2002-08-14", ...}`;
+    - `ObjectLicensing(licence="reference_only")` (ADR-0019 `:124`).
   - **Rejected:**
     - `EpistemicBlock(status="false")`, `"absent"` and `"not detected"`
       (ADR-0012);
     - `NegativeCaseValue("false")`;
-    - `confidence=1.5`;
-    - `centroid=(200.0, 10.0)`;
+    - relationship `confidence=1.5` (OPEN-3), `confidence=True` and
+      `confidence="0.9"`;
+    - `centroid=(200.0, 10.0)` and `centroid=(float("nan"), 10.0)`;
     - a bbox with min > max;
+    - `crs=None` with a centroid (ADR-0015 Consequence 5);
+    - `geometry={"type": "Point", "coordinates": [500000, 3090000]}` with
+      `crs="EPSG:32645"` (ADR-0015 Decision 2);
+    - `geometry={"type": "Circle"}`;
     - a `target` that isn't a CricId;
+    - relationship `valid_time={"valid_from": "2002-08-14"}`;
+    - a relationship `evidence` key;
     - an uppercase hex `content_sha256`;
-    - an extra key `knowlege_state` on `KnowledgeStateBlock` (Review Focus 4).
+    - each AD7 key on `ProvenancePointer`, one test per key: `transformations`,
+      `software`, `software_version`, `agent_run_id`, `human_review_ids`,
+      `source_uris`;
+    - `EpistemicBlock(status="observed", confidence_method="x")` and
+      `confidence=0.8` (a bare float, not the block);
+    - `Confidence(value=0.8)` without `scale`, and `scale=""` (OPEN-2);
+    - `Verification(verified_at="2024-10-01T00:00:00")`, which has no zone (OPEN-1);
+    - an extra key `knowlege_state` on `KnowledgeStateBlock` (Review Focus 4);
+    - `KnowledgeStateBlock` with `accepted_at` (ADR-0019 Decision 7).
+  - **Kept verbatim:** `Verification(verified_at="2024-10-01T00:00Z").verified_at == "2024-10-01T00:00Z"`.
   - **`unknown` stays `unknown`:**
     `EpistemicBlock(status="unknown").status is EpistemicStatus.UNKNOWN`.
 - [ ] **Step 2: Run them and see them fail**
-- [ ] **Step 3: Implement the blocks.** The docstring links ADR-0019, ADR-0012 and ADR-0015.
+- [ ] **Step 3: Implement the blocks.** The docstring links ADR-0019, ADR-0012, ADR-0015 and ADR-0021.
 - [ ] **Step 4: Run the tests; they pass. Then ruff and mypy.**
 - [ ] **Step 5: Commit** `feat: CRICObject blocks (FP2)`
 
-### Task 10: `CRICObject`, `Entity`, `SourceObject`, `Observation`
+### Task 10: The type map, `CRICObject`, `Entity`, `SourceObject`, `Observation`
 
 **Files:**
+- Create: `src/cric_core/type_registry/__init__.py`
 - Create: `src/cric_core/objects/base.py`
 - Modify: `src/cric_core/objects/__init__.py` (re-exports)
+- Test: `tests/type_registry/test_type_registry.py`
 - Test: `tests/objects/test_base.py`
 
-**Interfaces:** Consumes Task 9 blocks and `Temporal` (Task 8). Produces:
-- `type_segment(type_name: str) -> str`: PascalCase to snake_case, e.g.
-  `"GlacialLake"` → `"glacial_lake"`, `"ProvenanceRecord"` → `"provenance_record"`.
-- `CRICObject(BaseModel)`, with fields in this order:
+**The type map (D37 first step; OPEN-6).** ADR-0004 decision 6 makes a derived
+PascalCase→snake_case segment non-authoritative; ADR-0020 decision 4 resolves a type
+segment through a stored registry carrying an explicit `id_segment` per type, and 4a
+ratifies the 34 core segments as stored values. There is no `type_segment()`
+function. `cric_core.type_registry` produces:
+- `class TypeSpec(NamedTuple): id_segment: str; namespace: str | None = None`
+  - `namespace is None` marks a core type: its segment is reserved and means that
+    type in every namespace (ADR-0020 decision 4).
+  - A non-core type carries its owning namespace; its segment resolves by the pair
+    (namespace, segment) (ruling AL).
+- `CORE_TYPE_SPECS: Final[Mapping[str, TypeSpec]]`: a `MappingProxyType` written out
+  literally in the source, one line per type, never computed. Exactly the 34 types of
+  registry §3 with ADR-0020 4a's segments: `Entity: entity`, `Event: event`,
+  `Observation: observation`, `StateSnapshot: state_snapshot`, `Claim: claim`,
+  `Evidence: evidence`, `Assessment: assessment`, `Source: source`,
+  `Dataset: dataset`, `DatasetVersion: dataset_version`, `DataAsset: data_asset`,
+  `Licence: licence`, `Workflow: workflow`, `TraversalProfile: traversal_profile`,
+  `Agent: agent`, `AgentRun: agent_run`, `Toolset: toolset`, `Model: model`,
+  `ModelRun: model_run`, `TrainingRun: training_run`,
+  `EvaluationRun: evaluation_run`, `TrainingSample: training_sample`,
+  `Label: label`, `FeatureSet: feature_set`, `Prediction: prediction`,
+  `ContextSubgraph: context_subgraph`, `ContextPack: context_pack`,
+  `ReviewRequest: review_request`, `ReviewDecision: review_decision`,
+  `OntologyProposal: ontology_proposal`, `MigrationRecord: migration_record`,
+  `ProvenanceRecord: provenance_record`, `QualityAssessment: quality_assessment`,
+  `UncertaintyAssessment: uncertainty_assessment`. `CRICObject` and the five roots
+  get no entry (ADR-0020 4a).
+- `CORE_ID_SEGMENTS: Final[frozenset[str]]`: the 34 segments.
+- `class TypeRegistryError(ValueError)`
+- `def extension_type(type_name: str, namespace: str, id_segment: str) -> tuple[str, TypeSpec]`
+  - Rejects a `type_name` in `CORE_TYPE_SPECS` (a domain may not redefine a core
+    type);
+  - rejects an `id_segment` in `CORE_ID_SEGMENTS` (core segments are reserved
+    globally, ADR-0020 decision 4);
+  - rejects a `namespace` or `id_segment` not matching `[a-z][a-z0-9_]*`.
+  - Registration here is in-code and per class. It is not ADR-0020's registration
+    list (decision 6), which D37 still owes; it mints nothing.
+- `def check_id_for_type(cric_id: CricId, type_name: str, specs: Mapping[str, TypeSpec]) -> None`
+  - raises `TypeRegistryError` if `type_name` is not in `specs` (unknown types fail,
+    ADR-0004 decision 5; there is no experimental-type allowance);
+  - for a core spec: `cric_id.type` must equal its `id_segment`, in any namespace;
+  - for a non-core spec: `cric_id.namespace` and `cric_id.type` must equal the
+    spec's namespace and segment.
+
+**Objects.** Consumes Task 9 blocks, `cric_core.temporal.Temporal` and the type map.
+Produces:
+- `CRICObject(BaseModel)`, `ConfigDict(frozen=True, extra="forbid")`, with fields in
+  this order (ADR-0019 `:30`):
   - `id: str`, `type: str`, `subtype: str | None = None`, `title: str`;
   - `aliases: tuple[str, ...] = ()`, `schema_version: str`, `ontology_version: str`;
   - `knowledge_state: KnowledgeStateBlock`, `temporal: Temporal = Temporal()`;
   - `provenance: ProvenancePointer`, `licensing: ObjectLicensing`;
   - `relationships: tuple[RelationshipEntry, ...] = ()`, `tags: tuple[str, ...] = ()`;
   - `spatial: SpatialBlock | None = None`, `epistemic: EpistemicBlock | None = None`.
+    No default `epistemic`: an absent block is not `unknown` (ADR-0019 `:37`).
+  - `TYPE_SPECS: ClassVar[Mapping[str, TypeSpec]] = CORE_TYPE_SPECS` (not a field).
 
   Validators:
-  - `id` parses as `CricId`, and its type segment equals `type_segment(type)`;
-  - `provenance.record_ids` is non-empty unless `type == "Source"`.
+  - `type != "ProvenanceRecord"`: a record is not a `CRICObject` (AD1);
+  - `id` parses as `CricId`, and `check_id_for_type(id, type, type(self).TYPE_SPECS)`
+    passes;
+  - **lineage minimum (AD8, rule Z):** unless `type == "Source"`,
+    `provenance.parent_nodes` or `provenance.record_ids` is non-empty;
+    `source_nodes` alone never suffices. A record named in `record_ids` always has
+    `parents`, by FP4's validator (`provenance/__init__.py:282-300`), so either
+    branch names a parent.
+  - Which nodes those IDs name, and whether the chain roots at a Source, is the
+    graph's job (Task 11); one object cannot see its chain.
 - `Entity(CRICObject)`: no new fields.
-- `SourceObject(CRICObject)`: `type: Literal["Source"] = "Source"`,
-  `uris: tuple[str, ...] = ()`, `publisher: str | None = None`.
-- `ValueUncertainty(lower: float, upper: float)`, with lower ≤ upper.
-- `Observation(CRICObject)`:
+- `SourceObject(CRICObject)`: `type: Literal["Source"] = "Source"`. No other field:
+  no `uris` (ruling U replaced S: the PRD gives `Source` no URI attribute) and
+  **OPEN-5:** no `publisher` (no PRD attribute; a record carries
+  `source.provider`). **OPEN-7:** a Source may carry `parent_nodes` and
+  `record_ids`; nothing forbids it, since a lineage path stops at the first Source.
+- `ValueUncertainty(lower: FiniteFloat, upper: FiniteFloat)`, with lower ≤ upper.
+- `Observation(CRICObject)` (Core-Ontology `:171-185`):
   - `type: Literal["Observation"] = "Observation"`, `subject_id: str`, `variable: str`;
-  - `value: float` (finite; bool and str rejected), `unit: str` (non-empty);
+  - `value: FiniteFloat` (bool and str rejected), `unit: str` (non-empty);
   - `method: str | None = None`, `source: str`, `quality: str | None = None`;
-  - `uncertainty: ValueUncertainty | None = None`.
+  - `uncertainty: ValueUncertainty | None = None` (measurement uncertainty, a
+    subtype key, ADR-0019 `:109`).
+  - The core attribute `observation_time` is `temporal.observation_time`, not a
+    subtype key: a subtype may not redefine a base key (ADR-0019 `:40-42`).
 
   Validators:
   - `subject_id` and `source` parse as `CricId`;
-  - `temporal.observation_time` is not `None`;
+  - **OPEN-4:** `temporal.observation_time` is not `None` and sets at least one of
+    `start`, `end`, `acquisition_time`, `uncertainty`. `observation_time: {}`
+    asserts nothing (ADR-0021, Omission) and is rejected. An otherwise undated
+    observation can still state `uncertainty.start.latest` from its source's date;
   - when `uncertainty` is set, lower ≤ value ≤ upper.
 
 - [ ] **Step 1: Write the failing tests**
-  - A helper `make_observation(**overrides) -> dict` builds a valid raw
+  - **Type map** (`tests/type_registry/test_type_registry.py`):
+    - `dict(CORE_TYPE_SPECS)` equals a literal dict of the 34 pairs written out in
+      the test (ADR-0020 4a), every `namespace` is `None`, and
+      `CORE_TYPE_SPECS["Source"].id_segment == "source"`;
+    - `CORE_TYPE_SPECS` is read-only (assignment raises `TypeError`);
+    - `extension_type("GlacialLake", "cryosphere", "glacial_lake")` returns
+      `("GlacialLake", TypeSpec("glacial_lake", "cryosphere"))`;
+    - `extension_type("Event", "flood", "flood_event")` raises (core name);
+    - `extension_type("FloodSource", "flood", "source")` raises (reserved core
+      segment);
+    - `check_id_for_type` accepts `CRIC:flood:source:…` for `Source` (ruling AG),
+      rejects `CRIC:glof:glacial_lake:…` for the cryosphere `GlacialLake`, and
+      rejects an unknown type name.
+  - **Objects:** a helper `make_observation(**overrides) -> dict` builds a valid raw
     Observation:
     - id `CRIC:core:observation:01HZY3K7Q8M2N4P6R8T0V2W4X8`;
     - `record_ids` = (`CRIC:core:provenance_record:01HZY3K7Q8M2N4P6R8T0V2W4XA`,);
+    - `source_nodes` = (`CRIC:core:source:01HZY3K7Q8M2N4P6R8T0V2W4X6`,);
     - value 1.23, unit `"km2"`, uncertainty 1.18–1.28;
-    - an `observation_time.acquisition_time`.
+    - `temporal.observation_time.acquisition_time: "2024-09-14T05:10:00Z"`.
   - Assertions:
     - the valid observation validates;
     - `value` of `False`, `"1.23"`, `float("nan")` and `float("inf")` each raise
       `ValidationError` (Review Focus 1);
     - an uncertainty of 1.30–1.40 raises, because the value is outside the
       interval;
-    - a missing `observation_time` raises;
+    - a missing `observation_time` raises; `observation_time: {}` raises (OPEN-4);
+    - `observation_time: {instant: true, uncertainty: {start: {earliest:
+      "2024-09-10", latest: "2024-09-14"}}}`, with no `start`, validates (ADR-0021
+      AD12, AD13);
     - id `CRIC:core:claim:…` with `type: Observation` raises (segment mismatch);
-    - a non-Source object with empty `record_ids` raises;
-    - a `SourceObject` with empty `record_ids` validates;
-    - `type_segment("GlacialLake") == "glacial_lake"`.
+    - `type: "ProvenanceRecord"` on a `CRICObject` raises (AD1);
+    - `type: "Glacier"` on an `Entity` raises (unknown type, ADR-0004 decision 5);
+    - **lineage minimum (AD8; ADR-0019 negative tests `:112-113`):**
+      - a non-Source object with all three lists empty raises;
+      - `source_nodes` = [Source], `parent_nodes` = [], `record_ids` = [] raises;
+      - embedded-only lineage, `source_nodes` and `parent_nodes` both [Source] and
+        `record_ids` = [], validates;
+      - `record_ids` alone validates;
+    - a `SourceObject` with all three lists empty validates;
+    - a `SourceObject` with `uris` raises; one with `publisher` raises (OPEN-5);
+    - `SourceObject` with id `CRIC:flood:source:…` validates (ruling AG);
+    - `cric_schema_version` in place of `schema_version` raises (ADR-0019
+      Decision 5);
+    - an object built without `epistemic` has `epistemic is None`, not
+      `EpistemicStatus.UNKNOWN` (ADR-0019 `:37`).
 - [ ] **Step 2: Run them and see them fail**
 - [ ] **Step 3: Implement.**
-  - Reject bool and str before float coercion with a `field_validator(mode="before")`.
-  - Use `math.isfinite`.
+  - The `type_registry` docstring links ADR-0004 (decisions 5–6) and ADR-0020, and
+    says D37 stays open.
+  - Reject bool and str before float coercion through `FiniteFloat` (Task 9).
 - [ ] **Step 4: Run the tests; they pass. Then ruff and mypy.**
-- [ ] **Step 5: Commit** `feat: CRICObject, Entity, SourceObject, Observation (FP2)`
+- [ ] **Step 5: Commit** `feat: stored core type map, CRICObject, Entity, SourceObject, Observation (FP2)`
 
 ### Task 11: OKF load/dump and the graph check (`cric_core.okf`)
 
@@ -823,18 +1004,21 @@ work (ruling BY).
 - Create: `src/cric_core/okf/__init__.py`
 - Test: `tests/okf/test_okf.py`
 
-**Interfaces:** Consumes Task 10 classes and `ProvenanceRecord`. Produces:
+**Interfaces:** Consumes Task 10 classes, `CORE_TYPE_SPECS` and `ProvenanceRecord`.
+Produces:
 - `OKF_VERSION: Final = "0.1"`
 - `class OkfError(ValueError)`
 - `Node = CRICObject | ProvenanceRecord`
 - `class OkfDocument(NamedTuple): node: Node; body: str`
 - `DEFAULT_TYPES: Mapping[str, type[CRICObject]] = {"Entity": Entity, "Source": SourceObject, "Observation": Observation}`
+  - No `DataAsset` entry: its URI and hash keys are a subtype contract outside FP2
+    (ruling AB).
 - `def loads(text: str, types: Mapping[str, type[CRICObject]] = DEFAULT_TYPES) -> OkfDocument`
 - `def load_file(path: Path, types: Mapping[str, type[CRICObject]] = DEFAULT_TYPES) -> OkfDocument`
 - `def dumps(doc: OkfDocument) -> str`
 - `class GraphProblem(NamedTuple): node_id: str; kind: str; detail: str`
   - `kind` ∈ {`duplicate_id`, `missing_record`, `record_object_mismatch`,
-    `dangling_reference`}.
+    `dangling_reference`, `lineage_cycle`, `lineage_unrooted`}.
 - `def check_graph(docs: Iterable[OkfDocument]) -> list[GraphProblem]`
 
 How it behaves:
@@ -849,25 +1033,64 @@ How it behaves:
   - Unknown top-level keys in a ProvenanceRecord file raise an `OkfError`. They
     are checked against `ProvenanceRecord.model_fields`, because the Freeze
     Point 4 model doesn't forbid extras and this round leaves it untouched.
+  - A ProvenanceRecord whose `id` type segment is not
+    `CORE_TYPE_SPECS["ProvenanceRecord"].id_segment` (`provenance_record`) raises an
+    `OkfError`: core segments are reserved (ADR-0020 decision 4). This check is in
+    `okf`; the FP4 model is untouched.
   - A Pydantic `ValidationError` is wrapped in an `OkfError` that names the file
     or type.
+  - YAML values are never coerced. An unquoted `2002-08-14` loads as a `date` and
+    `1994` as an `int`; the temporal fields are strict strings (ADR-0021, No
+    normalisation), so both fail as `OkfError`. OKF files quote every temporal
+    value.
   - If `node` is a `CRICObject` with `provenance.content_sha256` set, the
     SHA-256 of the body (UTF-8, `\r\n` normalised to `\n`) must match;
     otherwise `OkfError`.
 - **`dumps`:** writes `---\n` + `yaml.safe_dump({"okf_version": OKF_VERSION, **node.model_dump(mode="json", by_alias=True, exclude_none=True, exclude_defaults=False)}, sort_keys=False, allow_unicode=True)` + `---\n` + body.
-- **`check_graph`:**
-  - `duplicate_id` when one ID appears twice (Review Focus 5).
-  - For each non-Source `CRICObject`:
-    - each `provenance.record_ids` entry must be a loaded ProvenanceRecord whose
-      `object_id` equals the object's `id` (`missing_record` /
-      `record_object_mismatch`);
-    - each relationship `target`, `Observation.subject_id` and
-      `Observation.source` must be a loaded node (`dangling_reference`).
+  `safe_dump` quotes any string that would otherwise load as another type, so
+  temporal strings round-trip.
+- **`check_graph`** (ADR-0019 Decision 3, Validation boundary; rulings T, W, AA):
+  - `duplicate_id` when one ID appears twice (Review Focus 5). Later checks use the
+    first occurrence.
+  - For **every** `CRICObject`, Source included:
+    - each `provenance.record_ids` entry must be a loaded ProvenanceRecord
+      (`missing_record`, including when the ID is loaded but is not a record) whose
+      `object_id` equals the object's `id` (`record_object_mismatch`);
+    - each `provenance.parent_nodes` and `provenance.source_nodes` entry, each
+      relationship `target` and each relationship `source_nodes` entry, and
+      `Observation.subject_id` and `Observation.source`, must be a loaded node
+      (`dangling_reference`).
   - For each ProvenanceRecord: `parents` and `source.node_ids` must be loaded
-    nodes (`dangling_reference`).
+    nodes (`dangling_reference`). A record's own `parents` is already non-empty for
+    a non-Source `object_id` (FP4 validator, ruling R).
+  - **Lineage edges.** A `CRICObject`'s lineage edges run to each of its
+    `parent_nodes` and to each `parents` entry of every loaded record it names in
+    `record_ids`, matched or not. `source_nodes` are not lineage edges. A
+    ProvenanceRecord has no lineage edges of its own. A path stops at the first
+    Source, so a Source's own lineage references are checked for dangling IDs but
+    never followed: they form neither a cycle nor an unrooted path (OPEN-7). Edges are followed only to
+    loaded nodes; an edge to an unloaded ID is already a `dangling_reference`, and a
+    `record_ids` entry that is not a loaded record is a `missing_record`. Either
+    makes the object's lineage *unresolved*.
+  - `lineage_cycle`: one problem for each node that lies on a cycle of lineage
+    edges, including a self-edge.
+  - `lineage_unrooted`: a path stops at the first Source (`type == "Source"`). A
+    *dead end* is a loaded node that is not a Source and has no outgoing lineage
+    edge, unless its lineage is unresolved: for example a ProvenanceRecord named as
+    a parent, or an object whose only record's `object_id` names a Source, so the
+    record has no parents. One problem is reported for each non-Source
+    `CRICObject` from which a dead end is reachable, the dead end itself included.
+    So every branch must root at a Source, not just one (ruling AA). A `DataAsset`
+    is not a root.
   - The result is sorted by `(node_id, kind)`.
 
 - [ ] **Step 1: Write the failing tests** (use the Task 10 helper to build text via `dumps`)
+  - A helper `small_graph() -> list[OkfDocument]` builds a clean graph: a Source
+    `S` (`CRIC:core:source:…`, empty lineage); an Entity `E`
+    (`CRIC:core:entity:…`, `source_nodes` and `parent_nodes` both `[S]`); the
+    Task 10 Observation `O` with `subject_id = E`, `source = S`, `record_ids = [R]`;
+    and a record `R` with `object_id = O`, `parents = [S]`, `source.node_ids = [S]`.
+    `check_graph(small_graph()) == []`.
   - Round trip: `loads(dumps(doc)) == doc` for an Observation and for a
     ProvenanceRecord.
   - CRLF input loads to the same node.
@@ -875,24 +1098,42 @@ How it behaves:
   - `okf_version: "9.9"` → `OkfError`.
   - `type: Glacier` with default types → `OkfError` whose message contains
     `Glacier`.
+  - `type: DataAsset` with default types → `OkfError` whose message contains
+    `DataAsset` (ruling AB).
+  - A ProvenanceRecord with id `CRIC:core:claim:…` → `OkfError` (reserved segment).
   - A frontmatter containing `!!python/object/apply:os.system ["true"]` →
     `OkfError` (Review Focus 3).
   - An extra key `knowlege_state: {}` → `OkfError` (Review Focus 4).
   - A ProvenanceRecord file with an extra key `parent: []` → `OkfError`
     (Review Focus 4).
+  - Unquoted `acquisition_time: 2024-09-14` and `event_time: {start: 1994}` →
+    `OkfError` (never coerced, ADR-0021).
   - A body edited after hashing → `OkfError`.
   - `check_graph` returns exactly
-    `[GraphProblem(<obs id>, "missing_record", ...)]` when the record file is
-    omitted.
+    `[GraphProblem(<O id>, "missing_record", ...)]` when `R` is omitted from
+    `small_graph()`. The unresolved lineage is not also reported as unrooted.
+  - `R` with `object_id = E` → exactly `[(O, "record_object_mismatch")]`.
   - `check_graph` reports `duplicate_id` when the same doc appears twice.
   - `check_graph` reports `dangling_reference` for an unknown relationship
-    target.
+    target, an unknown `parent_nodes` entry, an unknown `source_nodes` entry, and an
+    unknown relationship `source_nodes` entry, including on the Source `S`.
+  - **Lineage (ADR-0019 negative tests `:120-122`):**
+    - two Entities `A`, `B`, loaded alone, with `parent_nodes` `[B]` and `[A]` → exactly
+      `lineage_cycle` on `A` and on `B`, with no `lineage_unrooted`;
+    - `A` with `record_ids = [RA]` where `RA.parents = [B]`, and `B` with
+      `parent_nodes = [A]` → `lineage_cycle` on both;
+    - mixed branch: `O` with `parent_nodes = [S, R]` (a ProvenanceRecord named as a
+      parent) → `(O, "lineage_unrooted")`;
+    - `E` with `parent_nodes = [O]` and `O` rooted through `R` → `[]` (a two-step
+      chain to a Source is rooted);
+    - `S` with `parent_nodes = [E]` → no `lineage_unrooted` and no
+      `lineage_cycle` for `S`, since a path stops at the first Source (OPEN-7).
 - [ ] **Step 2: Reinstall and see the tests fail**
 
   `.venv/bin/pip install -e ".[dev]"`, then run the tests and see them fail.
-- [ ] **Step 3: Implement the module.** The docstring links ADR-0019.
+- [ ] **Step 3: Implement the module.** The docstring links ADR-0019 and ADR-0020.
 - [ ] **Step 4: Run the tests; they pass. Then ruff and mypy.**
-- [ ] **Step 5: Commit** `feat: OKF load/dump and graph check`
+- [ ] **Step 5: Commit** `feat: OKF load/dump and graph check, with lineage checks`
 
 ### Task 12: JSON Schema export and the CI drift check (`cric_core.schema`)
 
@@ -912,10 +1153,17 @@ How it behaves:
 - CLI: `python -m cric_core.schema [--check] [--out schemas]`. With `--check` it
   exits 1 and prints the drifted filenames if anything differs from disk.
 
+The export cannot carry the type map (a `ClassVar`) or the lineage rule (a
+validator); those stay Python-only. Per-object Pydantic validation and
+`check_graph` are the authority, and the schema is a structural subset.
+
 - [ ] **Step 1: Write the failing tests**
   - `set(export_schemas()) == {"CRICObject.schema.json", "Entity.schema.json", "SourceObject.schema.json", "Observation.schema.json", "ProvenanceRecord.schema.json"}`.
   - Every schema is valid JSON Schema:
     `jsonschema.Draft202012Validator.check_schema(json.loads(s))`.
+  - The exported `CRICObject` schema's relationship `valid_time` has a `from`
+    property and no `valid_from`; `epistemic.confidence` is an object with `value`
+    and `scale` required; `SourceObject` has no `uris` property.
   - After `write_schemas(tmp_path)`, running `--check` against `tmp_path`
     exits 0; editing one file makes it exit 1.
 - [ ] **Step 2: Run them and see them fail**
@@ -931,28 +1179,40 @@ How it behaves:
 
 ### Task 13: The slice: fixtures, end-to-end test, exit criterion
 
+**Test fixtures are not minting (ADR-0020 decision 6, ruling AW).** The
+`CRIC:cryosphere:glacial_lake:…` IDs below live only in `tests/` and are allowed.
+`cryosphere` is not a registered domain namespace, and until D37 is met no repository
+mints IDs with a non-core segment outside tests.
+
 **Files:**
 - Create: `tests/slice/__init__.py`
 - Create: `tests/slice/glacial_lake.py`, a test-only extension:
   - `LakeClassification(StrEnum)`: `proglacial, supraglacial, moraine_dammed, ice_dammed, bedrock_dammed, landslide_dammed, composite, unclassified, unknown`;
   - `GlacialLake(Entity)`: `type: Literal["GlacialLake"] = "GlacialLake"`,
     `classification: tuple[LakeClassification, ...] = ()`;
+  - `GlacialLake.TYPE_SPECS = MappingProxyType({**CORE_TYPE_SPECS, **dict([extension_type("GlacialLake", "cryosphere", "glacial_lake")])})`,
+    a `ClassVar`. This is how the test-only extension registers its segment: on its
+    own class, explicitly, never derived from the class name, and never in the core
+    map;
   - `SLICE_TYPES = {**DEFAULT_TYPES, "GlacialLake": GlacialLake}`.
 - Create: `tests/slice/fixtures/` with five `.md` files. All IDs share the ULID
-  prefix `01HZY3K7Q8M2N4P6R8T0V2W4`:
+  prefix `01HZY3K7Q8M2N4P6R8T0V2W4`. Every temporal value and timestamp is a quoted
+  string in an ADR-0021 form.
 
 | File | id | Points to |
 |---|---|---|
-| `source.md` | `CRIC:core:source:…X6` | none (Source exemption), `uris: ["https://example.org/scene/S2A-fixture"]` |
-| `glacial-lake.md` | `CRIC:cryosphere:glacial_lake:…X7` | record `…X9`; relationship `observed_by` → source; `classification: [unknown]`; `spatial` centroid `[86.9, 27.9]`, bbox `[86.89, 27.89, 86.91, 27.91]` |
-| `lake-area-observation.md` | `CRIC:core:observation:…X8` | record `…XA`; `subject_id` lake; `source` source; relationship `derived_from` → source; value 1.23 km2, uncertainty 1.18–1.28; `epistemic.status: observed`; `content_sha256` of its body |
-| `lake-provenance.md` | `CRIC:core:provenance_record:…X9` | `object_id` lake, `parents` [source] |
-| `observation-provenance.md` | `CRIC:core:provenance_record:…XA` | `object_id` observation, `parents` [source], `integrity.content_sha256` set (`source.uris` only) |
+| `source.md` | `CRIC:core:source:…X6` | none: `provenance` lists all empty (Source exemption). No `uris` key. |
+| `glacial-lake.md` | `CRIC:cryosphere:glacial_lake:…X7` | `record_ids: [ …X9 ]`, `source_nodes: [source]`; relationship `observed_by` → source; `classification: [unknown]`; `spatial` centroid `[86.9, 27.9]`, bbox `[86.89, 27.89, 86.91, 27.91]`, `elevation_m: 5010.0` |
+| `lake-area-observation.md` | `CRIC:core:observation:…X8` | `record_ids: [ …XA ]`, `source_nodes: [source]`; `subject_id` lake; `source` source; relationship `derived_from` → source; value 1.23 km2, uncertainty 1.18–1.28; `temporal.observation_time.acquisition_time: "2024-09-14T05:10:00Z"`; `epistemic.status: observed`; `content_sha256` of its body |
+| `lake-provenance.md` | `CRIC:core:provenance_record:…X9` | `object_id` lake, `parents: [source]`, `source.node_ids: [source]`, `acquisition.retrieved_at: "2024-10-01T00:00:00Z"` |
+| `observation-provenance.md` | `CRIC:core:provenance_record:…XA` | `object_id` observation, `parents: [source]`, `source.node_ids: [source]` and `source.uris: ["https://example.org/scene/S2A-fixture"]` (the scene URI lives here, ruling U), `integrity.content_sha256` set, `acquisition.retrieved_at: "2024-10-01T00:00:00Z"` |
 
   - Lake and observation titles say "(fixture)".
   - Licence: `open_redistribution`.
   - Knowledge state: `candidate` / `deterministic_pipeline`.
-- Create: `tests/slice/test_slice.py`, including the inferred-interval lineage integration test (ADR-0021 ruling CH; see Task 8)
+  - Both records name the Source in both `source.node_ids` and `parents`, because
+    each object is obtained directly from it (ruling V).
+- Create: `tests/slice/test_slice.py`
 - Modify: `README.md` (regenerated block, plus one line in the build status
   template, below)
 - Modify: `scripts/generate_build_status.py`: add a line
@@ -993,6 +1253,10 @@ def test_every_fixture_matches_its_exported_json_schema():
 def test_unknown_classification_survives_round_trip():  # Rule 6
     lake = next(d for d in load_all() if d.node.type == "GlacialLake")
     assert loads(dumps(lake), SLICE_TYPES).node.classification == (LakeClassification.UNKNOWN,)
+
+def test_temporal_values_are_kept_verbatim():  # ADR-0021, No normalisation
+    obs = next(d for d in load_all() if d.node.type == "Observation")
+    assert obs.node.temporal.observation_time.acquisition_time == "2024-09-14T05:10:00Z"
 ```
 
   Negative tests: each one mutates a copy of a fixture's text in memory and
@@ -1000,10 +1264,31 @@ def test_unknown_classification_survives_round_trip():  # Rule 6
   - Observation `value: false` → `OkfError`.
   - `epistemic.status: absent` → `OkfError`.
   - Lake-provenance `parents: []` → `OkfError` (Freeze Point 4 significant rule).
+  - Observation-provenance with `source.node_ids` removed and
+    `integrity.content_sha256` removed → `OkfError` (FP4 hash rule, `prov:308`).
   - Omitting `lake-provenance.md` → `check_graph` contains
     `(…X7, "missing_record")`.
   - The lake relationship target changed to an unloaded ID → `dangling_reference`.
-  - Observation `record_ids: []` → `OkfError`.
+  - Observation `record_ids: []` with `parent_nodes` empty → `OkfError` (rule Z,
+    AD8).
+  - Observation `record_ids: []` with `parent_nodes: [source]` → loads, and
+    `check_graph` is clean when `observation-provenance.md` is omitted
+    (embedded-only lineage, ruling V).
+  - Source with a `uris` key → `OkfError` (ruling U).
+  - The lake with id `CRIC:glof:glacial_lake:…X7` → `OkfError` (wrong namespace for
+    the registered segment).
+  - Unquoted `acquisition_time: 2024-09-14T05:10:00Z` → `OkfError`.
+
+  **The inferred-interval lineage test (ADR-0021 ruling CH, `0021:103`).** Built in
+  memory from the fixtures:
+  - the Observation with `temporal.observation_time` replaced by
+    `{uncertainty: {start: {earliest: "2024-07", latest: "2024-08"}}}` (the body,
+    and so its hash, is unchanged);
+  - its record with `transformation: {step_id: "infer observation_time.start
+    bounds from the scene-gap interval", deterministic: true}`.
+  - Assert both load and `check_graph` over the five documents is `[]`.
+  - Adding `inferred: true` to `uncertainty.start` → `OkfError`: no temporal field
+    marks inference.
 
 - [ ] **Step 3: Run the slice tests**
 
@@ -1013,15 +1298,20 @@ def test_unknown_classification_survives_round_trip():  # Rule 6
   - Add the line to the generator, plus its test.
   - Regenerate the README. Expected block: 7 of 8 Freeze Points; modules
     `identifiers, knowledge_state, objects, okf, provenance, relationships,
-    review, schema, temporal`; Phase 1 exit criterion `met`.
+    review, schema, temporal, type_registry`; Phase 1 exit criterion `met`.
 - [ ] **Step 5: Run everything**
 
   Full suite, ruff, mypy, `python -m cric_core.schema --check`,
   `scripts/generate_build_status.py --check` and `python -m build`. All pass.
 - [ ] **Step 6: Commit** `feat: first working slice -- Phase 1 exit criterion met`
-- [ ] **Step 7: Adversarial review, then open the PR**
+- [ ] **Step 7: Second-engine review (Freeze Point PR), then open the PR**
+  - This PR implements Freeze Point 2 and takes the first D37 step under Freeze
+    Point 1, so `AGENTS.md` §19 requires a different engine in adversarial mode,
+    plus the approver.
   - Run the `codex` challenge pass on the whole PR 5 diff.
   - Brief: "Find an OKF input that loads but violates a Constitutional Rule
-    (1, 2, 3, 6) or ADR-0019."
-  - Put the findings and their dispositions in the PR body.
+    (1, 2, 3, 6), ADR-0019 (lineage rule Z, AD7, the graph checks), ADR-0020
+    (reserved core segments, the type map) or ADR-0021."
+  - Put the findings and their dispositions in the PR body, together with the
+    OPEN-1 to OPEN-7 list and the controller's rulings on them.
   - Push, `gh pr create`, and wait for the approver.
