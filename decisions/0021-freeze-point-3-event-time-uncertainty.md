@@ -1,127 +1,138 @@
 # ADR-0021: Freeze Point 3 — partial-date instants and per-endpoint event-time uncertainty
 
 - **Status:** Proposed — Architecture Freeze Point 3 candidate
-- **Approver:** Ashley Derrick (Core Maintainer). AD9 and AD10 were decided on
-  2026-12-07; the ADR itself is not yet signed.
+- **Approver:** Ashley Derrick (Core Maintainer). AD9–AD11 were decided on 2026-12-07;
+  this ADR is not yet signed.
 - **Date:** 2026-12-07
 - **Freeze Point?** Yes. This amends Freeze Point 3's shape (ADR-0012) and registry §7.
   Once accepted, reversal requires a migration ADR with Core Maintainer sign-off.
 
 ## Context
 
-ADR-0016 ruled that `event_time.uncertainty` is needed (`GLOF-Ontology.md:92`,
-"earliest/latest possible time;") and left its shape open. ADR-0016 read it as a scalar
-from TEO `:92`, where it is an untyped leaf. ("TEO" is
-`knowledge/Temporal-and-Epistemic-Ontology.md`.) ADR-0019 gives the `CRICObject`
+ADR-0016 found that `event_time.uncertainty` is needed (`GLOF-Ontology.md:92`,
+"earliest/latest possible time;") but left its shape open. It read the field as a scalar
+from TEO `:92`, where it is an untyped leaf (TEO is
+`knowledge/Temporal-and-Epistemic-Ontology.md`). ADR-0019 gives the `CRICObject`
 `temporal` block as "registry §7 block, unchanged", so any change to it goes through §7
 (ADR-0018).
 
-The round-0 candidate typed every bound as a timezone-aware timestamp. The
-different-engine challenge rated it not ratifiable, on two blockers:
-
-- it turned a source's "1994" into invented UTC timestamps, against TEO `:115-117`
-  ("date only;", "month only;", "year only;") and `:125` ("Do not invent a precise
-  timestamp to satisfy a schema.");
-- a single pair of bounds loses the separate uncertainty of an event's start and its
-  end. TEO `:22` lists "duration of rainfall event;"; `GLOF-Ontology.md:89-90` lists
-  "event start;" and "event end;".
+TEO `:112-123` requires "exact timestamp;", "date only;", "month only;", "year only;",
+"bounded interval;", "before;", "after;", "approximately;", "inferred interval;" and
+"unknown.". `:125` says: "Do not invent a precise timestamp to satisfy a schema." Event
+time includes "duration of rainfall event;" (`:22`). Two rounds of different-engine
+challenge found invented zones, lost endpoint uncertainty, lost strict thresholds and an
+inconsistent ordering rule.
 
 ## Decision
 
-The contract is the new registry §7 text quoted under "PRD amendment" below, so the
-ADR and the registry state one contract. This section records who decided each part.
+**The contract is the new registry §7 text, quoted under "PRD amendment".** The ADR and
+the registry therefore state it identically. This section records who decided each
+part.
 
-**AD9 (approver decision, 2026-12-07): partial dates everywhere.** Every instant may be
-one of four forms: a year, a year-month, a date, or a timezone-aware timestamp. This
-covers `event_time.start` and `end`, `observation_time.start`, `end` and
-`acquisition_time`, `valid_time.from` and `to`, and the `uncertainty` bounds. Each
-instant is stored exactly as the source gave it.
+**Approver decisions, 2026-12-07:**
 
-**Ruling BE (controller): `system_time` stays timezone-aware timestamps**, because
-software writes it.
+- **AD9: partial dates everywhere.** A year, a year-month or a date is a valid instant
+  in `event_time`, `observation_time`, `valid_time` and the `uncertainty` bounds. No
+  zone or time of day is invented.
+- **AD10: per-endpoint uncertainty.** The block is `uncertainty: {start: {…}, end:
+  {…}}`. Each part is optional, and a part that is present has at least one bound. An
+  instantaneous event uses `start` only.
+- **AD11: local timestamps.** A local timestamp (date and time, no offset, zone unknown)
+  is a fifth form wherever AD9 applies. It is stored as reported, and it counts as
+  zoneless for ordering.
 
-**AD10 (approver decision, 2026-12-07): per-endpoint uncertainty.** The block is
-`uncertainty: {start: {earliest, latest}, end: {earliest, latest}}`. Each part is
-optional, and a part that is present has at least one bound. An instantaneous event
-uses `start` only.
+**Controller rulings:**
 
-**Ruling BB (controller): bounds are inclusive at their stated precision.** A partial
-bound covers its whole period. So "before 3 August 1994" is `latest: "1994-08-02"`,
-which is exact at day precision and invents nothing. A timestamp bound is an inclusive
-instant. A strict threshold at timestamp precision cannot be told apart from an
-inclusive one; this is a known limitation.
+- **BB: bounds are inclusive at their stated precision by default.** A partial bound
+  covers its whole period. Amended by BJ.
+- **BC: contradictory dating is two `Claim`s, never one range** (Constitutional Rule 3,
+  `CRIC-PRD-MASTER.md:17`; TEO `:161`, `:170`). The Claims are linked by the registered
+  predicate `contradicts` (registry `:236`; FP5, ADR-0010), carried in ADR-0019's
+  relationship entry.
+- **BD: the key closure, null handling and empty-part handling** are stated in §7.
+- **BE: `system_time` stays zoned timestamps**, because software writes it.
+- **BF: ordering rejects only pairs that are definitely reversed.** Corrected by BH.
+- **BH: zoneless values compare directly.**
+  - Two zoneless values share the object's local frame and are compared directly.
+  - Widening to UTC+14 to UTC−12 applies only when a zoneless value is compared with a
+    zoned timestamp.
+  - This replaces round 1's rule, which let `start: "1994-08-04", end: "1994-08-03"`
+    pass.
+- **BI: the exact grammar** is the one in the §7 "Grammar" bullet.
+- **BJ: strict thresholds are kept.** Each part may carry `earliest_exclusive` and
+  `latest_exclusive`, both defaulting to false. "Before 3 August 1994" keeps its
+  threshold verbatim as `latest: "1994-08-03"` plus `latest_exclusive: true`. This
+  replaces round 1's `"1994-08-02"` encoding. With BJ no value is normalised.
+- **BK: `observation_time` has no `uncertainty` in this amendment.**
+  - Its partial forms carry granularity only, not uncertainty.
+  - Uncertainty in an acquisition instant (`Cryosphere-Ontology.md:425`, "temporal
+    uncertainty;") is open as D38. Adding it later is an additive change.
+- **BM: an omitted `valid_time` endpoint is unknown, not unbounded** (Constitutional
+  Rule 6, `CRIC-PRD-MASTER.md:20`). Known open-ended validity is open as D39. ADR-0016's
+  `open_ended` exclusion stands.
 
-**Ruling BC (controller): contradictory dating is two `Claim`s, never one range**
-(Constitutional Rule 3, `CRIC-PRD-MASTER.md:17`; TEO `:161`, `:170`). Each `Claim` has its
-own temporal block.
+**Carried over from earlier rounds:**
 
-- A `Claim` names the event as its `subject`
-  (`Claims-Contradictions-and-Knowledge-Lifecycle.md:21`).
-- The two Claims are linked by a relationship entry (ADR-0019, Decision 1) with the
-  registered predicate `contradicts` (registry `:224`; Freeze Point 5, ADR-0010).
+- `uncertainty` need not contain `start` or `end`. This is a ruling, because the PRD is
+  silent.
+- `precision` stays an unvalidated string until D33 is settled.
 
-**Ruling BD (controller): the closed contract is stated in §7.**
+**Object classes.** These rules apply to `temporal` on every `CRICObject` subtype
+(ADR-0019, Scope). They do not apply to `ProvenanceRecord` (ADR-0019, Decision 2).
 
-- `uncertainty` has exactly the keys `start` and `end`.
-- Each part has exactly the keys `earliest` and `latest`.
-- A null value is the same as an omitted one.
-- An empty part, or an empty `uncertainty` block, is rejected.
+**TEO coverage.**
 
-**Ruling BF (controller): ordering rejects only pairs that are definitely reversed.**
-
-- A partial value spans its whole period. With no zone, it is read at the widest
-  offsets, UTC+14 to UTC−12.
-- A pair passes if the first value's first possible instant is not later than the
-  second value's last possible instant.
-- Partial values carry no zone, and timestamps must carry one. This is the minimal
-  option, so a naive timestamp is rejected.
-
-**Carried over from round 0.**
-
-- `uncertainty` may be given without `start` or `end`, and is not required to contain
-  them. This is a ruling: the PRD is silent.
-- `event_time.precision` stays an unvalidated string until D33 is settled. It may
-  describe the event as a whole; each instant's own form already carries its
-  granularity.
-
-**Object classes.** The rules cover `temporal` on every `CRICObject` subtype (ADR-0019,
-Scope). They do not cover `ProvenanceRecord` (ADR-0019, Decision 2). `uncertainty`
-exists on `event_time` only. Uncertainty for observation time or valid time is not
-ruled. ADR-0016's two exclusions stand.
-
-**TEO `:112-123` coverage.**
-
-| TEO item | How the block carries it |
+| TEO item | How it is carried |
 |---|---|
-| "exact timestamp;" (`:114`) | a timestamp |
-| "date only;", "month only;", "year only;" (`:115-117`) | partial instants |
-| "bounded interval;" (`:118`) | `uncertainty` bounds |
-| "before;" and "after;" (`:119-120`) | one bound each (ruling BB) |
-| "approximately;" (`:121`) | not structural; free-text `precision`, pending D33 |
-| "inferred interval;" (`:122`) | bounds only; that the interval was inferred is not carried here (D35) |
-| "unknown." (`:123`) | the field is omitted |
-
-TEO `:151`, `:154` and `:155` (confidence, textual notes, method) are not representable
-in this block, and are left open.
+| exact timestamp (`:114`) | zoned or local timestamp |
+| date, month and year only (`:115-117`) | partial instants |
+| bounded interval, before, after (`:118-120`) | bounds, with the exclusive flags for strict thresholds |
+| approximately, inferred interval (`:121-122`) | **unresolved**, pending D33 (and D35); no negative test is claimed |
+| unknown (`:123`) | omission |
 
 ### Negative tests (`AGENTS.md` §7)
 
 | Case (PRD) | Representation | Outcome |
 |---|---|---|
-| Year-only event: "Suppose a GLOF occurred in 1994." (TEO `:61`) | `event_time.start: "1994"`, stored verbatim | valid |
-| Month-only observation (TEO `:116`) | `observation_time.start: "2002-08"`, stored verbatim | valid |
-| Date-only valid time: "a lake polygon valid for an acquisition date;" (TEO `:41`) | `valid_time: {from: "2002-08-14", to: "2002-08-14"}`, stored verbatim | valid |
-| Rainfall that began between 10:00 and 11:00 and ended between 14:00 and 15:00 (TEO `:22`) | the registry's "both endpoints uncertain" example | valid; nothing is lost |
-| Onset-only bound: "time of GLOF initiation;" (TEO `:21`) | `{start: {earliest: "1994-07", latest: "1994-08"}}` | valid |
-| End-only bound | `{end: {earliest: "2024-07-01T14:00:00+05:45"}}` | valid |
-| "before;" (TEO `:119`), "after;" (TEO `:120`) | `{start: {latest: "1994-08-02"}}`; `{start: {earliest: "1994-08-04"}}` | valid |
-| Threshold equality (BB, BF) | `{earliest: "1994-08-03", latest: "1994-08-03"}`; two equal timestamps; `start` and `end` both `"1994-08-03"` | valid |
-| Overlapping precisions (BF) | `start: "1994-08-03"`, `end: "1994-08-02T20:00:00Z"` (the date's first possible instant is `1994-08-02T10:00Z`) | valid |
-| Definitely reversed (BF) | `start: "1994-08-04"`, `end: "1994-08-03"` | rejected |
-| "unknown." (TEO `:123`) | `uncertainty` omitted, or `uncertainty: null` | valid |
-| Closure (BD) | `{}`; `{start: {}}`; `{start: {earliest: null}}`; `{start: {earliest: "1994", note: "…"}}` | rejected |
-| Zones (BF, BE) | `"1994-08-03T10:00:00"` (no zone) anywhere; `system_time.created_at: "1994"` | rejected |
-| Conflicting dates: "Source A: event occurred 3 August" and "Source B: event occurred 4 August" (TEO `:166-167`) | Claim A has `event_time.start: "1994-08-03"`; Claim B has `"1994-08-04"`; both name the event as `subject`; A `contradicts` B (BC). The year is taken from context. | valid. A single range `{earliest: "1994-08-03", latest: "1994-08-04"}` is not a valid representation of this case. |
+| Year-only event (TEO `:61`) | `event_time.start: "1994"` | valid, verbatim |
+| Month-only observation (TEO `:116`) | `observation_time.start: "2002-08"` | valid, verbatim |
+| Date-only valid time (TEO `:41`) | `valid_time: {from: "2002-08-14", to: "2002-08-14"}` | valid, verbatim |
+| Local time, zone unknown (AD11) | `event_time.start: "1994-08-03T10:30:00"` | valid, verbatim |
+| Rainfall with uncertain onset and end (TEO `:22`) | the §7 "both endpoints uncertain" example | valid, lossless |
+| Onset only (TEO `:21`); end only | `{start: {earliest: "1994-07", latest: "1994-08"}}`; `{end: {earliest: "2024-07-01T14:00:00+05:45"}}` | valid |
+| Before (`:119`), after (`:120`) | `{start: {latest: "1994-08-03", latest_exclusive: true}}`; `{start: {earliest: "1994-08-03", earliest_exclusive: true}}` | valid |
+| Equality (BJ) | `{earliest: "1994-08-03", latest: "1994-08-03"}`; the same at timestamp precision; and either with an exclusive flag | valid |
+| Strict vs inclusive (BJ) | `{latest: X}` and `{latest: X, latest_exclusive: true}` | distinct values |
+| Null flag (BJ) | `latest_exclusive: null` | equals `false` |
+| Adjacent dates (BH) | `start: "1994-08-03", end: "1994-08-04"` / reversed | valid / **rejected** |
+| Mixed zoneless (BH) | `start: "1994-08-03T23:59:59", end: "1994-08-03"` / `start: "1994-08-04T00:00:00", end: "1994-08-03"` | valid / **rejected** |
+| Offset extremes (BH): the instants of `"1994-08-03"` run from `1994-08-02T10:00:00Z` until `1994-08-04T12:00:00Z` | `start: "1994-08-03"` with `end: "1994-08-02T10:00:00Z"` / `"…T09:59:59Z"`; `start: "1994-08-04T11:59:59Z"` / `"…T12:00:00Z"` with `end: "1994-08-03"` | valid / **rejected**; valid / **rejected** |
+| Grammar (BI) | the six rejected values in §7 | **rejected** |
+| Zones (BE) | `system_time.created_at: "1994-08-03T10:30:00"` | **rejected** |
+| Closure (BD) | `{}`; `{start: {}}`; `{start: {earliest: null}}`; an extra key `note` | **rejected** |
+| Unknown (`:123`); unknown validity end (BM) | `uncertainty` omitted or null; `valid_time.to` omitted | valid; asserts nothing |
+| Conflicting dates (TEO `:166-167`) | the two Claims below | valid; a merged range is **not** an equivalent |
+
+The Claims below are illustrative. `subject` comes from the Claim reference model
+(`Claims-Contradictions-and-Knowledge-Lifecycle.md:21`). It is a dependency pending the
+Claim subtype contract and is not executable today. Ids are placeholders.
+
+```yaml
+- type: Claim
+  subject: <GLOF event id>
+  claim_text: "The GLOF occurred on 3 August 1994."
+  temporal: {event_time: {start: "1994-08-03"}}
+  provenance: {source_nodes: [<Source A id>], parent_nodes: [<Source A id>]}
+  relationships: [{predicate: contradicts, target: <Claim B id>, source_nodes: [<Source A id>]}]
+- type: Claim
+  subject: <GLOF event id>
+  claim_text: "The GLOF occurred on 4 August 1994."
+  temporal: {event_time: {start: "1994-08-04"}}
+  provenance: {source_nodes: [<Source B id>], parent_nodes: [<Source B id>]}
+```
+
+Each Claim names its own Source as parent, which satisfies ADR-0019's lineage rule
+(Decision 3, rules Z and V).
 
 ## PRD amendment (ADR-0018)
 
@@ -138,7 +149,7 @@ Old R `:166-170`:
   observation_time:
 ```
 
-New R `:166-177`:
+New R `:166-181`:
 
 ```yaml
   event_time:
@@ -149,31 +160,43 @@ New R `:166-177`:
       start:
         earliest:
         latest:
+        earliest_exclusive: false
+        latest_exclusive: false
       end:
         earliest:
         latest:
+        earliest_exclusive: false
+        latest_exclusive: false
   observation_time:
 ```
 
-Old R `:183` is now `:190`, with its text unchanged. New R `:192-215` is inserted after
+Old R `:183` is now `:194`, with its text unchanged. New R `:196-227` is inserted after
 it:
 
 ````markdown
 Rules for this block (`decisions/0021-freeze-point-3-event-time-uncertainty.md`):
 
-- **Instants.** Every instant in `event_time`, `observation_time` and `valid_time` (`start`, `end`, `acquisition_time`, `from`, `to` and the `uncertainty` bounds) is a string in one of four forms: a year (`"1994"`), a year-month (`"1994-08"`), a date (`"1994-08-03"`), or a timestamp `YYYY-MM-DDThh:mm[:ss[.fraction]]` followed by `Z` or `±hh:mm`. A value is stored exactly as the source gave it; no time zone or time of day is added. A year, year-month or date carries no zone. A timestamp without a zone is rejected. `system_time` values are always timestamps with a zone, because software writes them.
-- **Periods.** A year, year-month or date covers its whole period. With no zone it is read at the widest offsets, UTC+14 for its first possible instant and UTC−12 for its last.
-- **Order.** `start` ≤ `end`, `from` ≤ `to` and, within each `uncertainty` part, `earliest` ≤ `latest`. A pair is rejected only when it is definitely reversed: the check passes when the first value's first possible instant is not later than the second value's last possible instant.
-- **`uncertainty`.** Its keys are exactly `start` and `end`. Each part bounds that endpoint of the event, and its keys are exactly `earliest` and `latest`. A null value is the same as an omitted one. A part that is present has at least one bound; an empty part or an empty `uncertainty` is rejected. An instantaneous event uses `start` only. `uncertainty` may be given without `event_time.start` or `end` and is not required to contain them.
-- **Bounds are inclusive at their stated precision.** A partial bound covers its whole period: "before 3 August 1994" is `latest: "1994-08-02"`, and "after 3 August 1994" is `earliest: "1994-08-04"`. A timestamp bound is an inclusive instant.
-- **`precision`** is free text and is not validated. It may describe the event as a whole; each instant's own form already carries its granularity.
+- **Instants.** `start`, `end`, `acquisition_time`, `from`, `to` and every `uncertainty` bound hold a string in one of five forms:
+  - year: `YYYY`, 0001–9999, e.g. `"1994"`;
+  - year-month: `YYYY-MM`, `MM` 01–12, e.g. `"1994-08"`;
+  - date: `YYYY-MM-DD`, a valid proleptic Gregorian date (leap years included), e.g. `"1994-08-03"`;
+  - local timestamp: `YYYY-MM-DDThh:mm:ss[.f]`, local time with the zone unknown, e.g. `"1994-08-03T10:30:00"`;
+  - zoned timestamp: `YYYY-MM-DDThh:mm:ss[.f]` followed by `Z` or `±hh:mm` (an RFC 3339 profile), e.g. `"1994-08-03T10:30:00+05:45"`.
+- **Grammar.** `hh` is 00–23, `mm` 00–59 and `ss` 00–59: no leap second and no `24:00`. Seconds are required; `.f` is 1–9 digits. `T` and `Z` are uppercase. An offset lies within −12:00 to +14:00, and `-00:00` is rejected. There is no surrounding whitespace and no space separator. Examples of rejected values: `"1994-8"`, `"1994-08-3"`, `"1995-02-29"`, `"1994-08-03T24:00:00Z"`, `"1994-08-03T10:30:00+15:00"`, `"1994-08-03 10:30:00"`.
+- **No normalisation.** A value is stored as written: no zone, time of day or precision is added or removed. The first four forms carry no zone. `system_time` values are always zoned timestamps, because software writes them.
+- **Periods.** A year, year-month or date stands for every instant in its period. A timestamp stands for one instant.
+- **Order.** `start` ≤ `end`, `from` ≤ `to` and, within each `uncertainty` part, `earliest` ≤ `latest`. A pair is rejected only when every instant the first value can stand for is later than every instant the second can stand for. Two zoneless values share the object's local frame and are compared directly. When a zoneless value is compared with a zoned timestamp, the zoneless value's instants run from its local start read at UTC+14 to its local end read at UTC−12. The `*_exclusive` flags do not affect this check.
+- **Omission.** An omitted instant asserts nothing. An omitted `valid_time.from` or `to` means that endpoint is unknown, not that validity is unbounded.
+- **`uncertainty`** exists on `event_time` only. Its keys are exactly `start` and `end`. Each part bounds that endpoint of the event, and its keys are exactly `earliest`, `latest`, `earliest_exclusive` and `latest_exclusive`. The two flags are booleans that default to false. A null value is the same as an omitted one. A part that is present has at least one bound; an empty part or an empty `uncertainty` is rejected. An instantaneous event uses `start` only. `uncertainty` may be given without `event_time.start` or `end`, and is not required to contain them.
+- **Bounds** are inclusive at their stated precision by default: a partial bound includes its whole period. An exclusive bound excludes its whole period, or its one instant if it is a timestamp. "Before 3 August 1994" is `latest: "1994-08-03"` with `latest_exclusive: true`.
+- **`precision`** is free text and is not validated. It may describe the event as a whole; each instant's form already carries its own granularity.
 - **Conflicting dates** from different sources are separate `Claim`s, each with its own temporal block. They are never merged into one range.
 
 Examples:
 
 ```yaml
 uncertainty:            # one bound: began before 3 August 1994
-  start: {latest: "1994-08-02"}
+  start: {latest: "1994-08-03", latest_exclusive: true}
 ---
 uncertainty:            # end only: ended at 14:00 or later
   end: {earliest: "2024-07-01T14:00:00+05:45"}
@@ -187,42 +210,39 @@ uncertainty:            # both endpoints uncertain
 
 ## Alternatives
 
-- **A single `{earliest, latest}` pair (round 0).** Rejected under AD10: it loses the
-  separate start and end uncertainty.
-- **Timestamps only, with partial dates widened to UTC.** Rejected under AD9: this
-  invents a zone and a time of day.
-- **Exclusive or strict bounds.** Rejected under BB: at a partial precision, an
-  inclusive bound one period earlier is exact.
+- **A single `{earliest, latest}` pair** (round 0). Rejected by AD10.
+- **Timestamps only.** Rejected by AD9 and AD11, because it invents zones.
+- **Encoding a strict bound as the previous period** (round 1). Rejected by BJ: it loses
+  the original threshold.
+- **Widening every zoneless value** (round 1's BF). Rejected by BH.
 - **A containment check against `start` and `end`.** Not adopted, because the PRD is
   silent.
 
 ## Consequences
 
-- **Blast radius.** Freeze Point 3 gates phases 4, 5, 6, 9 and 10
-  (`docs/CRIC-Implementation-Team/Domain-Phase-Mapping.md:76`).
-- **The planned temporal module's interface is superseded.** It typed every instant as
-  a plain `AwareDatetime` and rejected naive datetimes in every temporal block
-  (`docs/superpowers/plans/2026-12-06-cric-core-remedy.md:58`, `:400-408`). The temporal
-  module that implements this ADR must store instants as validated strings. It must
-  also implement Decision AD10, the BB, BD and BF rules, and the tests above.
-- **Known limitations.**
-  - A time of day whose zone the source does not give can only be stored at date
-    precision.
-  - A month and day without a year has no form.
-- **Migration.** No temporal code and no production data exist at `9484bd6`, so nothing
+- **Blast radius:** Freeze Point 3 gates phases 4, 5, 6, 9 and 10
+  (`docs/CRIC-Implementation-Team/Domain-Phase-Mapping.md:76`). The planned temporal
+  module's interface (`docs/superpowers/plans/2026-12-06-cric-core-remedy.md:58`,
+  `:400-408`) types instants as `AwareDatetime`. That plan's Task 8 interface will be
+  revised before implementation (ruling BN).
+- **Limitations:**
+  - A month and day with no year has no form.
+  - The exclusive flags do not take part in ordering, so a part whose bounds exclude
+    each other is not rejected.
+- **Migration:** no temporal code or production data exists at `9484bd6`, so nothing
   needs migrating.
-- ADR-0012's Status line records the amendment, which applies on ratification.
-- ADR-0019 cites registry §7 as `:164-181`; it is now `:164-188`. That citation is not
-  edited here.
-- The README Freeze Point count is unchanged; FP3 is already counted via ADR-0012.
+- ADR-0012's Status line records the amendment, which takes effect on ratification.
+- The README Freeze Point count is unchanged, because FP3 is already counted through
+  ADR-0012.
 
 ## Evidence
 
-- `GLOF-Ontology.md:89-92`.
-- TEO `:21-22`, `:41`, `:61`, `:92`, `:112-125`, `:151-155`, `:161-170`.
+- `GLOF-Ontology.md:92`.
+- TEO `:21-22`, `:41`, `:61`, `:92`, `:112-125`, `:161`, `:166-167`, `:170`.
+- `Cryosphere-Ontology.md:425`.
 - `Claims-Contradictions-and-Knowledge-Lifecycle.md:21`.
-- `CRIC-PRD-MASTER.md:17`.
-- Registry `:164-215` (new) and `:224`.
+- `CRIC-PRD-MASTER.md:17`, `:20`.
+- Registry `:160-227` (new) and `:236`.
 - ADR-0010, ADR-0012, ADR-0016, ADR-0018, ADR-0019.
-- `docs/OPEN_QUESTIONS.md` D33, D34 and D35.
-- The different-engine challenge of round 0, recorded in the PR.
+- `docs/OPEN_QUESTIONS.md` D33, D35, D38 and D39.
+- The different-engine challenges, rounds 0–2, recorded in the PR.
