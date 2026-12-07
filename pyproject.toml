@@ -20,10 +20,12 @@ requires-python = ">=3.12"
 # uninstallable alongside any dependency that needs a different Pydantic
 # 2.x. Applications pin; libraries constrain (Coordinator's ruling,
 # WP-40 review).
-dependencies = ["pydantic>=2.13.5,<3"]
+# PyYAML reads and writes OKF frontmatter (cric_core.okf, ADR-0019); safe_load only.
+# jsonschema (dev) checks the published JSON Schema in tests.
+dependencies = ["pydantic>=2.13.5,<3", "pyyaml>=6.0.2,<7"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "build", "ruff==0.16.6", "mypy==2.3.1"]
+dev = ["pytest>=8", "build", "ruff==0.16.6", "mypy==2.3.1", "types-PyYAML", "jsonschema>=4.23,<5"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cric_core"]
