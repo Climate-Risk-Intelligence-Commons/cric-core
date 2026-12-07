@@ -79,6 +79,34 @@ def test_domain_namespace_source_id_is_a_domain_id():
     assert result.is_domain_namespace is True
 
 
+def test_same_non_core_segment_in_two_domains_is_two_ids():
+    # Controller ruling AL: a non-core type segment resolves by the pair
+    # (namespace, segment), so flood's and heat's `flood_extent` are two
+    # distinct types. The parser accepts both; resolution is the registry's.
+    flood = CricId.parse(f"CRIC:flood:flood_extent:{VALID_ULID}")
+    heat = CricId.parse(f"CRIC:heat:flood_extent:{VALID_ULID}")
+
+    assert flood.is_domain_namespace and heat.is_domain_namespace
+    assert flood.type == heat.type
+    assert flood != heat
+
+
+def test_core_type_segment_under_a_domain_namespace_keeps_its_segment():
+    # Controller rulings AL, AM: `event` is a reserved core segment, so
+    # `CRIC:flood:event:...` is the core Event type in the flood namespace.
+    result = CricId.parse(f"CRIC:flood:event:{VALID_ULID}")
+
+    assert result.is_domain_namespace is True
+    assert result.type == "event"
+
+
+def test_error_messages_do_not_print_anchored_patterns():
+    for bad in (f"CRIC:Flood:event:{VALID_ULID}", f"CRIC:flood:Event:{VALID_ULID}"):
+        with pytest.raises(InvalidCricId) as excinfo:
+            CricId.parse(bad)
+        assert "^" not in str(excinfo.value) and "$" not in str(excinfo.value)
+
+
 def test_core_set_is_pinned_and_flood_is_a_domain():
     # Controller ruling AH: a minted ID's classification never changes, and
     # a stem in domain use can never join core. This pins the set; the real

@@ -82,11 +82,11 @@ class CricId:
 
         if not _NAMESPACE_PATTERN.fullmatch(namespace):
             raise InvalidCricId(
-                f"namespace {namespace!r} does not match ^[a-z][a-z0-9_]*$"
+                f"namespace {namespace!r} does not match [a-z][a-z0-9_]*"
             )
 
         if not _TYPE_PATTERN.fullmatch(type_):
-            raise InvalidCricId(f"type {type_!r} does not match ^[a-z][a-z0-9_]*$")
+            raise InvalidCricId(f"type {type_!r} does not match [a-z][a-z0-9_]*")
 
         if not _ULID_PATTERN.fullmatch(ulid):
             raise InvalidCricId(
