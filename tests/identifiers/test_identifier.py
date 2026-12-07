@@ -1,17 +1,13 @@
 """Tests for the canonical CRIC identifier type (Freeze Point 1).
 
-Grammar under test (ratified, Engineering Coordinator + Ashley sign-off):
-
-    CRIC-OBJECT-ID = "CRIC" ":" namespace ":" type ":" ulid
-
-See docs/CRIC-PRD-v0.1/CRIC-Schema-and-Vocabulary-Registry.md §2 and §12.
+Grammar: ``CRIC:<namespace>:<type>:<ulid>``. See ADR-0004 and ADR-0020.
 """
 
 import dataclasses
 
 import pytest
 
-from cric_core.identifiers import CricId, InvalidCricId
+from cric_core.identifiers import CORE_NAMESPACES, CricId, InvalidCricId
 
 VALID_ULID = "01M170K23J3NSDPPZTZQ546JAE"
 
@@ -24,29 +20,46 @@ def test_parses_valid_canonical_id():
     assert result.ulid == VALID_ULID
 
 
-@pytest.mark.parametrize(
-    "namespace",
-    [
-        "core",
-        "knowledge",
-        "data",
-        "ingest",
-        "cryosphere",
-        "glof",
-        "models",
-        "agents",
-        "api",
-        "ui",
-        "docs",
-        "review",
-    ],
-)
-def test_parses_valid_id_for_each_of_the_twelve_closed_namespace_stems(namespace):
-    # Decision 2: exhaustive coverage of the closed set of 12 canonical repo
-    # stems (registry §12 "Canonical Repository Names"), not a sample.
-    result = CricId.parse(f"CRIC:{namespace}:claim:{VALID_ULID}")
+CORE = [
+    "core",
+    "knowledge",
+    "data",
+    "ingest",
+    "models",
+    "agents",
+    "api",
+    "ui",
+    "docs",
+    "review",
+]
 
-    assert result.namespace == namespace
+
+@pytest.mark.parametrize("ns", CORE)
+def test_core_namespaces_parse_and_are_not_domain(ns):
+    assert CricId.parse(f"CRIC:{ns}:claim:{VALID_ULID}").is_domain_namespace is False
+
+
+@pytest.mark.parametrize("ns", ["cryosphere", "glof", "flood", "heat_stress"])
+def test_any_wellformed_non_core_namespace_is_a_domain(ns):
+    # ADR-0020: domain namespaces are open. `flood` is the negative test --
+    # a domain core has never heard of parses with no change to core.
+    assert CricId.parse(f"CRIC:{ns}:event:{VALID_ULID}").is_domain_namespace is True
+
+
+@pytest.mark.parametrize("ns", ["Flood", "1flood", "flo-od", "flo od", ""])
+def test_malformed_namespace_is_rejected(ns):
+    with pytest.raises(InvalidCricId):
+        CricId.parse(f"CRIC:{ns}:event:{VALID_ULID}")
+
+
+def test_namespace_with_trailing_newline_is_rejected():
+    # `$` matches before a trailing newline; the namespace check must not.
+    with pytest.raises(InvalidCricId):
+        CricId.parse(f"CRIC:flood\n:event:{VALID_ULID}")
+
+
+def test_core_namespaces_constant_is_exactly_the_ten_stems():
+    assert CORE_NAMESPACES == frozenset(CORE)
 
 
 def test_parses_registry_worked_example_cryosphere_glacial_lake():
@@ -84,8 +97,8 @@ def test_lowercase_cric_literal_is_rejected():
 
 
 def test_uppercase_namespace_is_rejected():
-    # Decision 3 (byte-exact case) and decision 2 (closed set) -- "Core" is
-    # not a member of the 12 lowercase namespace stems.
+    # Decision 3 (byte-exact case): "Core" fails the lowercase namespace
+    # pattern; it is not folded to the core namespace "core".
     with pytest.raises(InvalidCricId):
         CricId.parse(f"CRIC:Core:claim:{VALID_ULID}")
 
@@ -100,13 +113,6 @@ def test_hyphen_in_type_is_rejected():
     # Decision 3 / charset: type is lower-alnum plus "_", not "-".
     with pytest.raises(InvalidCricId):
         CricId.parse(f"CRIC:core:glacial-lake:{VALID_ULID}")
-
-
-def test_namespace_not_in_closed_set_is_rejected():
-    # Decision 2 (closed set of 12 stems): "foo" is not one of them, even
-    # though it is a syntactically-plausible lowercase namespace string.
-    with pytest.raises(InvalidCricId):
-        CricId.parse(f"CRIC:foo:claim:{VALID_ULID}")
 
 
 def test_short_ulid_is_rejected():

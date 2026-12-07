@@ -1,44 +1,26 @@
-"""Canonical CRIC identifier type (Architecture Freeze Point 1).
+"""Canonical CRIC identifier type, ``CRIC:<namespace>:<type>:<ulid>``.
 
-Grammar, ratified by the Engineering Coordinator with Ashley's sign-off:
+Parses and validates the identifier grammar of Architecture Freeze Point 1.
+Core namespaces are a closed set; any other well-formed namespace is a domain
+namespace. Comparison is byte-exact and nothing is normalised on read.
 
-    CRIC-OBJECT-ID = "CRIC" ":" namespace ":" type ":" ulid
-
-See docs/CRIC-PRD-v0.1/CRIC-Schema-and-Vocabulary-Registry.md §2, §12.
-
-Ratified decisions encoded below (Freeze Point 1 -- reversal after this
-locks requires an explicit migration):
-
-1. ULID: community spec at github.com/ulid/spec -- 26 characters, Crockford
-   Base32, uppercase canonical.
-2. Namespace: closed set of the 12 canonical repo stems from the registry's
-   §12 "Canonical Repository Names". Any other value is invalid; extension
-   requires amending §12, not this code.
-3. Case: lowercase namespace and type, uppercase ULID, byte-exact
-   comparison -- NEVER normalise/case-fold on read. A lowercase-encoded
-   ULID (or wrong-case namespace/type) is REJECTED, not silently coerced.
-4. Separators: segments cannot contain ":". No escape mechanism.
-5. Type-registry membership is explicitly OUT of scope for this package --
-   the <type> segment gets format validation only (^[a-z][a-z0-9_]*$),
-   never checked against a registry (there is no registry yet).
-6. The PascalCase->snake_case transform for type names is a
-   registration-time concern of a later package; it is irrelevant here.
+See ``decisions/0004-freeze-point-1-identifier-format.md`` and
+``decisions/0020-freeze-point-1-domain-namespaces.md``.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Final
 
-# Decision 2: closed set of the 12 canonical repo stems (registry §12).
-_VALID_NAMESPACES = frozenset(
+# The ten core namespaces (ADR-0020). Not extensible by a domain.
+CORE_NAMESPACES: Final[frozenset[str]] = frozenset(
     {
         "core",
         "knowledge",
         "data",
         "ingest",
-        "cryosphere",
-        "glof",
         "models",
         "agents",
         "api",
@@ -48,10 +30,13 @@ _VALID_NAMESPACES = frozenset(
     }
 )
 
-# Decision 5: type segment is format-only, no registry-membership check.
+# Any namespace, core or domain, must match this (ADR-0020).
+_NAMESPACE_PATTERN = re.compile(r"[a-z][a-z0-9_]*")
+
+# The type segment is format-checked only; no type-registry lookup here.
 _TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")
 
-# Decision 1: Crockford Base32, uppercase canonical, excludes I, L, O, U.
+# ADR-0004 decision 1: Crockford Base32, uppercase canonical, excludes I, L, O, U.
 _ULID_PATTERN = re.compile(r"^[0-9A-HJKMNP-TV-Z]{26}$")
 
 
@@ -65,7 +50,7 @@ class CricId:
 
     Equality and hashing are the dataclass-generated field-tuple comparison,
     which is byte-exact string equality on `namespace`/`type`/`ulid` --
-    no case-folding is ever applied (decision 3).
+    no case-folding is ever applied (ADR-0004).
     """
 
     namespace: str
@@ -90,10 +75,9 @@ class CricId:
         if literal != "CRIC":
             raise InvalidCricId(f"expected literal 'CRIC', got {literal!r}")
 
-        if namespace not in _VALID_NAMESPACES:
+        if not _NAMESPACE_PATTERN.fullmatch(namespace):
             raise InvalidCricId(
-                f"namespace {namespace!r} is not one of the closed set: "
-                f"{sorted(_VALID_NAMESPACES)}"
+                f"namespace {namespace!r} does not match ^[a-z][a-z0-9_]*$"
             )
 
         if not _TYPE_PATTERN.match(type_):
@@ -105,6 +89,11 @@ class CricId:
             )
 
         return cls(namespace=namespace, type=type_, ulid=ulid)
+
+    @property
+    def is_domain_namespace(self) -> bool:
+        """True when the namespace is not one of the ten core namespaces."""
+        return self.namespace not in CORE_NAMESPACES
 
     def __str__(self) -> str:
         return f"CRIC:{self.namespace}:{self.type}:{self.ulid}"
