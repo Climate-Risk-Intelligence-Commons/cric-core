@@ -34,8 +34,9 @@ four-part form.
 
 The Core Maintainer chose "closed core plus open domains" on 2026-12-06
 (`docs/superpowers/specs/2026-12-06-cric-core-remedy-design.md`, "Approaches considered",
-**Namespaces**). Rulings AG–AT are controller rulings from adversarial review. The code
-on this branch is the candidate implementation, pending the approver's signature.
+**Namespaces**). Rulings AG–AT and AV are controller rulings from adversarial review.
+The code on this branch is the candidate implementation, pending the approver's
+signature.
 
 ## Decision
 
@@ -87,37 +88,38 @@ is, AO applies.
 
 **4b. A new core segment may not collide (controller rulings AO, AR).** A new core type
 may not take a segment already used or registered for a different type in any namespace,
-core or domain. The migration ADR adding a core type first checks every registered
-namespace; until the registry exists, by searching every repository in the organisation
-and recording the result. On a collision, core picks another segment:
-`CRIC:flood:hazard_index:…` is in use, so a later core `HazardIndex` may not take
-`hazard_index`; `CRIC:knowledge:experimental_kind:…` is in use, so a later core type may
-not reserve `experimental_kind`. This keeps ADR-0004's guardrail (`:77-78`, "once an
-`id_segment` has been used in a minted ID, it is immutable") for every registered
-namespace: a minted segment never changes meaning by becoming a global core segment.
-Enforced by governance, not the parser.
+core or domain. The migration ADR adding a core type first checks the
+namespace-and-segment registration list (decision 6) and ADR-0004's type registry. On a
+collision, core picks another segment: if `CRIC:flood:hazard_index:…` is registered, a
+later core `HazardIndex` may not take `hazard_index`; `CRIC:knowledge:experimental_kind:…`
+is in use, so a later core type may not reserve `experimental_kind`. This keeps
+ADR-0004's guardrail (`:77-78`, "once an `id_segment` has been used in a minted ID, it
+is immutable") for every conforming ID: a minted segment never changes meaning by
+becoming a global core segment. Enforced by governance, not the parser.
 
 Traced through ADR-0019: a Source is the only lineage root (`0019:53`), and FP4 exempts
 only a Source's record from `parents` (`src/cric_core/provenance/__init__.py:282-300`,
 testing `type == "source"`). Since `source` can only mean Source, that exemption is
-correct for a domain-namespace Source and unavailable to any other concept. Until
-ADR-0004 decision 5's type registry ships (D37), these rules are enforced at review.
+correct for a domain-namespace Source and unavailable to any other concept.
 
 **5. Classification is immutable (controller ruling AH).** A minted ID's namespace
 classification never changes. A stem in use or registered as a domain never joins core;
 changing the core set needs a Freeze Point 1 migration ADR that checks the namespace
 registry first. A test pins `CORE_NAMESPACES`; the guarantee is governance.
 
-**6. Syntax is not authority (controller rulings AI, provisional; AQ).** Core stems are
-reserved: only CRIC core repositories mint core-namespace IDs, and a domain mints only
-under its own registered namespace. The Core Maintainer holds authority over the core
-stems and the namespace registry, which also resolves duplicate domain claims. Minting
-under an unregistered namespace is non-conforming and carries no immutability guarantee:
-decision 4b and ADR-0004's guardrail cover registered namespaces only, because an
-organisation-wide search cannot see further. Until a registry exists, registration means
-adding a row to a list in `cric-core` through a PR the Core Maintainer approves; this
-ADR does not build that list (D37). Enforced at registration and review, not in the
-parser. **AI is provisional, flagged for the approver.**
+**6. Syntax is not authority (controller rulings AI, provisional; AQ; AV).** Core stems
+are reserved: only CRIC core repositories mint core-namespace IDs. A domain mints only
+under its own registered namespace, and registering it registers every type segment the
+domain mints, as the namespace plus its list of segments; a new segment is registered
+before any ID uses it. The Core Maintainer holds authority over the core stems and the
+registration list, and resolves duplicate domain claims. An ID minted outside
+registration is non-conforming and carries no immutability guarantee. Because minting
+requires registration, decision 4b's check covers every conforming ID; the guarantee is
+bounded to conforming IDs. **Until D37 is met (the registration list and ADR-0004
+decision 5's type registry both exist), no domain repository mints IDs.** No domain
+namespace is registered yet: `cryosphere` and `glof` appear only in illustrative PRD
+examples. The list's form is part of D37. Enforced at registration and review, not in
+the parser. **AI is provisional, flagged for the approver.**
 
 **7. Every segment is matched whole (controller ruling AJ).** All three segments use
 `fullmatch`, so a trailing newline is rejected, fixing an older parser defect.
@@ -159,7 +161,7 @@ Maintainer.
 - **Core namespace, non-core segment (AP).** `CRIC:knowledge:experimental_kind:…` parses
   as a core ID; its meaning is owned by core governance.
 - **Core-segment collision (AO).** `CRIC:flood:hazard_index:…` parses as a domain ID;
-  a later core `HazardIndex` must pick another segment. Governance rejects the
+  once registered, a later core `HazardIndex` must pick another segment. Governance rejects the
   collision; the parser cannot see it.
 - **Collision in a core namespace (AR) — documented case, not a test.**
   `CRIC:knowledge:experimental_kind:…` is in use (its parse is tested under AP), so a
@@ -193,15 +195,14 @@ Maintainer.
 - **Pre-existing gap (AS).** ADR-0004 decision 5 (`:61-65`), ratified 2026-08-29,
   requires an initial type registry to ship with Freeze Point 1; it never shipped.
   Decision 5 stands, unamended, and is currently unmet. Until that registry and the
-  namespace list (AQ) exist, the rules here that the parser cannot see are enforced at
-  review. Tracked as D37; the type map planned for the slice in PR 5 is the intended
-  first fulfilment.
+  registration list (AQ, AV) exist, no domain mints IDs and the rules here that the
+  parser cannot see are enforced at review. Tracked as D37; the type map planned for the
+  slice in PR 5 is the intended first fulfilment.
 - `docs/DECISION_REGISTER.md` gets the ADR-0020 row, and the ADR-0004 row is updated,
   at sign-off.
 - **Blast radius:** all phases (`docs/CRIC-Implementation-Team/Domain-Phase-Mapping.md:74`,
   row 1). The namespace grammar is widened; compatibility is as stated in decision 8.
-  Previously valid IDs under registered namespaces keep their type meaning (AG, AM, AO,
-  AR).
+  Conforming IDs keep their type meaning (AG, AM, AO, AR, AV).
 
 ## Evidence
 
