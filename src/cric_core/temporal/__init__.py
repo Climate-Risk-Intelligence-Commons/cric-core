@@ -133,7 +133,7 @@ def _check_partial_time(value: str) -> str:
 def _check_zoned_timestamp(value: str) -> str:
     parsed = _parse(value)
     if not parsed.timestamp or parsed.offset is None:
-        raise ValueError(f"system_time requires a zoned timestamp: {value!r}")
+        raise ValueError(f"requires a zoned timestamp: {value!r}")
     return value
 
 

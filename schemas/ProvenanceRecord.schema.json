@@ -1,0 +1,376 @@
+{
+  "$comment": "This schema covers structure and key closure only. The Pydantic models in cric_core are the authority: temporal grammar and ordering, CRIC ID format, type ownership, lineage and every cross-field rule are enforced there, not here, so a schema-valid document can still be invalid (ADR-0019). The Freeze Point 4 ProvenanceRecord model does not close its keys, so this schema leaves them open; the OKF loader (cric_core.okf) rejects unknown record keys.",
+  "$defs": {
+    "Acquisition": {
+      "description": "`acquisition:` block. `retrieved_at` is required-whenever-applicable\n(Provenance Requirements: \"acquisition time\", unqualified) and carries\nno relationship to registry \u00a77's `observation_time.acquisition_time`\n(ADR-0013/D24) -- see this module's docstring, Decision 5.",
+      "properties": {
+        "actor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actor"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Method"
+        },
+        "retrieved_at": {
+          "format": "date-time",
+          "title": "Retrieved At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "retrieved_at"
+      ],
+      "title": "Acquisition",
+      "type": "object"
+    },
+    "AgentInfo": {
+      "description": "`agent:` block -- conditional on an agent having actually run\n(ADR-0014 tier 3).",
+      "properties": {
+        "agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Id"
+        },
+        "agent_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Version"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        }
+      },
+      "title": "AgentInfo",
+      "type": "object"
+    },
+    "Integrity": {
+      "description": "`integrity:` block. `content_sha256`'s requiredness is conditional\non `Source.node_ids` (ADR-0011 Decision 4) -- enforced by\n`ProvenanceRecord`'s own cross-field validator, not here, since this\nmodel has no visibility into its sibling `source` block.",
+      "properties": {
+        "content_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Sha256"
+        },
+        "parent_hashes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Parent Hashes",
+          "type": "array"
+        }
+      },
+      "title": "Integrity",
+      "type": "object"
+    },
+    "LicenceStatus": {
+      "enum": [
+        "open_redistribution",
+        "attribution_required",
+        "share_alike",
+        "noncommercial",
+        "reference_only",
+        "restricted",
+        "unknown",
+        "permission_required"
+      ],
+      "title": "LicenceStatus",
+      "type": "string"
+    },
+    "Licensing": {
+      "description": "`licensing:` block. `licence` is required, no default -- see this\nmodule's docstring, Decision 6.",
+      "properties": {
+        "derivative_use": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Derivative Use"
+        },
+        "licence": {
+          "$ref": "#/$defs/LicenceStatus"
+        },
+        "redistribution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redistribution"
+        }
+      },
+      "required": [
+        "licence"
+      ],
+      "title": "Licensing",
+      "type": "object"
+    },
+    "Source": {
+      "description": "`Evidence-Provenance-and-Trust.md`'s `source:` block.\n\nAt least one of `node_ids`/`uris` must be populated -- the Provenance\nRequirements list names \"source URI or source node\" as an unqualified\nrequirement, and an entirely empty `Source` describes nothing.",
+      "properties": {
+        "node_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Node Ids",
+          "type": "array"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Provider"
+        },
+        "uris": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Uris",
+          "type": "array"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        }
+      },
+      "title": "Source",
+      "type": "object"
+    },
+    "Transformation": {
+      "description": "`transformation:` block -- conditional on a transformation event\nhaving actually occurred (ADR-0014 tier 3).",
+      "properties": {
+        "deterministic": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deterministic"
+        },
+        "parameters": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parameters"
+        },
+        "software": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Software"
+        },
+        "software_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Software Version"
+        },
+        "step_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step Id"
+        },
+        "workflow_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workflow Id"
+        }
+      },
+      "title": "Transformation",
+      "type": "object"
+    }
+  },
+  "description": "The standalone `ProvenanceRecord` node (ADR-0011 Decision 1+2).\n\n`id`/`object_id` are both canonical CRIC identifiers (Freeze Point 1):\n`id` is this record's own identity; `object_id` names the CRICObject\nthis record describes. Both are validated with `identifiers.CricId`,\nthe same module every other Freeze-Point-bearing type in this repo\nalready uses -- reused, not re-implemented.",
+  "properties": {
+    "acquisition": {
+      "$ref": "#/$defs/Acquisition"
+    },
+    "agent": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AgentInfo"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "human_reviews": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Human Reviews",
+      "type": "array"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "integrity": {
+      "$ref": "#/$defs/Integrity"
+    },
+    "licensing": {
+      "$ref": "#/$defs/Licensing"
+    },
+    "object_id": {
+      "title": "Object Id",
+      "type": "string"
+    },
+    "parents": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Parents",
+      "type": "array"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "transformation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Transformation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "type": {
+      "const": "ProvenanceRecord",
+      "default": "ProvenanceRecord",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "object_id",
+    "source",
+    "acquisition",
+    "integrity",
+    "licensing"
+  ],
+  "title": "ProvenanceRecord",
+  "type": "object"
+}

@@ -1,0 +1,1037 @@
+{
+  "$comment": "This schema covers structure and key closure only. The Pydantic models in cric_core are the authority: temporal grammar and ordering, CRIC ID format, type ownership, lineage and every cross-field rule are enforced there, not here, so a schema-valid document can still be invalid (ADR-0019).",
+  "$defs": {
+    "Confidence": {
+      "additionalProperties": false,
+      "description": "A confidence value whose ``scale`` carries its meaning (ADR-0019).",
+      "properties": {
+        "method": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Method"
+        },
+        "scale": {
+          "minLength": 1,
+          "title": "Scale",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "scale"
+      ],
+      "title": "Confidence",
+      "type": "object"
+    },
+    "EpistemicBlock": {
+      "additionalProperties": false,
+      "description": "Registry \u00a75 epistemic block (ADR-0019).",
+      "properties": {
+        "completeness": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Completeness"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Confidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "status": {
+          "$ref": "#/$defs/EpistemicStatus"
+        },
+        "uncertainty": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uncertainty"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "title": "EpistemicBlock",
+      "type": "object"
+    },
+    "EpistemicStatus": {
+      "description": "Registry \u00a75 epistemic status.",
+      "enum": [
+        "observed",
+        "reported",
+        "derived",
+        "inferred",
+        "simulated",
+        "hypothesised",
+        "disputed",
+        "unknown"
+      ],
+      "title": "EpistemicStatus",
+      "type": "string"
+    },
+    "EventTime": {
+      "additionalProperties": false,
+      "description": "`temporal.event_time` (registry \u00a77).",
+      "properties": {
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        },
+        "end_approximate": {
+          "default": false,
+          "title": "End Approximate",
+          "type": "boolean"
+        },
+        "instant": {
+          "default": false,
+          "title": "Instant",
+          "type": "boolean"
+        },
+        "precision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Precision"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "start_approximate": {
+          "default": false,
+          "title": "Start Approximate",
+          "type": "boolean"
+        },
+        "uncertainty": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uncertainty"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "EventTime",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "KnowledgeStateBlock": {
+      "additionalProperties": false,
+      "description": "Registry \u00a74 knowledge state (ADR-0019).",
+      "properties": {
+        "origin": {
+          "$ref": "#/$defs/Origin"
+        },
+        "status": {
+          "$ref": "#/$defs/KnowledgeStateStatus"
+        },
+        "verification": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Verification"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "status",
+        "origin"
+      ],
+      "title": "KnowledgeStateBlock",
+      "type": "object"
+    },
+    "KnowledgeStateStatus": {
+      "enum": [
+        "candidate",
+        "accepted",
+        "disputed",
+        "superseded",
+        "rejected",
+        "withdrawn",
+        "archived"
+      ],
+      "title": "KnowledgeStateStatus",
+      "type": "string"
+    },
+    "LicenceStatus": {
+      "enum": [
+        "open_redistribution",
+        "attribution_required",
+        "share_alike",
+        "noncommercial",
+        "reference_only",
+        "restricted",
+        "unknown",
+        "permission_required"
+      ],
+      "title": "LicenceStatus",
+      "type": "string"
+    },
+    "ObjectLicensing": {
+      "additionalProperties": false,
+      "description": "Per-object licensing (ADR-0019 Decision 4).",
+      "properties": {
+        "attribution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attribution"
+        },
+        "derivative_use": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Derivative Use"
+        },
+        "licence": {
+          "$ref": "#/$defs/LicenceStatus"
+        },
+        "licence_uri": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Licence Uri"
+        },
+        "notes": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notes"
+        },
+        "redistribution": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Redistribution"
+        }
+      },
+      "required": [
+        "licence"
+      ],
+      "title": "ObjectLicensing",
+      "type": "object"
+    },
+    "ObservationTime": {
+      "additionalProperties": false,
+      "description": "`temporal.observation_time` (registry \u00a77).",
+      "properties": {
+        "acquisition_approximate": {
+          "default": false,
+          "title": "Acquisition Approximate",
+          "type": "boolean"
+        },
+        "acquisition_time": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Acquisition Time"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        },
+        "end_approximate": {
+          "default": false,
+          "title": "End Approximate",
+          "type": "boolean"
+        },
+        "instant": {
+          "default": false,
+          "title": "Instant",
+          "type": "boolean"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "start_approximate": {
+          "default": false,
+          "title": "Start Approximate",
+          "type": "boolean"
+        },
+        "uncertainty": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uncertainty"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "ObservationTime",
+      "type": "object"
+    },
+    "Origin": {
+      "enum": [
+        "agent",
+        "deterministic_pipeline",
+        "human"
+      ],
+      "title": "Origin",
+      "type": "string"
+    },
+    "ProvenancePointer": {
+      "additionalProperties": false,
+      "description": "Embedded lineage pointer: the whole object-level form (ADR-0019 Decision 7).\n\nKeys that moved to the ProvenanceRecord (transformations, software,\nagent_run_id, human_review_ids, source_uris) are rejected by\n``extra=\"forbid\"``.",
+      "properties": {
+        "content_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Sha256"
+        },
+        "parent_nodes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Parent Nodes",
+          "type": "array"
+        },
+        "record_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Record Ids",
+          "type": "array"
+        },
+        "source_nodes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Source Nodes",
+          "type": "array"
+        }
+      },
+      "title": "ProvenancePointer",
+      "type": "object"
+    },
+    "RelationshipEntry": {
+      "additionalProperties": false,
+      "description": "An outgoing relationship embedded in an object (ADR-0019).\n\nThere is no ``evidence`` key; evidence linkage is not yet decided.",
+      "properties": {
+        "confidence": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confidence"
+        },
+        "predicate": {
+          "$ref": "#/$defs/RelationshipPredicate"
+        },
+        "source_nodes": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Source Nodes",
+          "type": "array"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KnowledgeStateStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "valid_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidTime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "predicate",
+        "target"
+      ],
+      "title": "RelationshipEntry",
+      "type": "object"
+    },
+    "RelationshipPredicate": {
+      "enum": [
+        "supports",
+        "supported_by",
+        "contradicts",
+        "refines",
+        "supersedes",
+        "superseded_by",
+        "corroborates",
+        "disputes",
+        "derived_from",
+        "consistent_with",
+        "inconsistent_with",
+        "located_in",
+        "part_of",
+        "contains",
+        "depends_on",
+        "feeds",
+        "fed_by",
+        "drains_to",
+        "upstream_of",
+        "downstream_of",
+        "adjacent_to",
+        "intersects",
+        "overlaps",
+        "within",
+        "terminates_at",
+        "terminates_in",
+        "dammed_by",
+        "exposed_to",
+        "exposes",
+        "experienced",
+        "impacted",
+        "threatens",
+        "triggered_by",
+        "observed_by",
+        "has_snapshot"
+      ],
+      "title": "RelationshipPredicate",
+      "type": "string"
+    },
+    "SpatialBlock": {
+      "additionalProperties": false,
+      "description": "Spatial footprint (ADR-0019, ADR-0015).\n\n``geometry`` is an RFC 7946 geometry in EPSG:4326: one of the seven\ngeometry types (a GeometryCollection may nest), each position 2-3 finite\nnumbers with longitude in [-180, 180] and latitude in [-90, 90], a\nLineString of 2 or more positions, and closed Polygon rings of 4 or more.\nA ``bbox`` member, at any level, is 4 or 6 finite numbers in range, with\nsouth <= north and, in 3D, min altitude <= max altitude.\nForeign members are allowed but must be finite JSON values throughout.\nRing winding order is not checked. It is the one mutable container in this\nmodule: a dict cannot be frozen by Pydantic.",
+      "properties": {
+        "administrative_units": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Administrative Units",
+          "type": "array"
+        },
+        "basin_ids": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Basin Ids",
+          "type": "array"
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bbox"
+        },
+        "centroid": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Centroid"
+        },
+        "crs": {
+          "default": "EPSG:4326",
+          "minLength": 1,
+          "title": "Crs",
+          "type": "string"
+        },
+        "elevation_m": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elevation M"
+        },
+        "geometry": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Geometry"
+        },
+        "geometry_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Geometry Ref"
+        }
+      },
+      "title": "SpatialBlock",
+      "type": "object"
+    },
+    "SystemTime": {
+      "additionalProperties": false,
+      "description": "`temporal.system_time` (registry \u00a77; ADR-0021 BE, BX, CA).",
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Created At"
+        },
+        "superseded_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Superseded At"
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Updated At"
+        }
+      },
+      "title": "SystemTime",
+      "type": "object"
+    },
+    "Temporal": {
+      "additionalProperties": false,
+      "description": "The registry \u00a77 `temporal` block. Dimensions are not cross-checked.",
+      "properties": {
+        "event_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventTime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "observation_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObservationTime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "system_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SystemTime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "valid_time": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ValidTime"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Temporal",
+      "type": "object"
+    },
+    "Uncertainty": {
+      "additionalProperties": false,
+      "description": "Per-endpoint uncertainty (ADR-0021 AD10, AD12).",
+      "properties": {
+        "end": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UncertaintyPart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UncertaintyPart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "Uncertainty",
+      "type": "object"
+    },
+    "UncertaintyPart": {
+      "additionalProperties": false,
+      "description": "Bounds on one endpoint (ADR-0021 AD10, BB, BJ, CL).",
+      "properties": {
+        "earliest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Earliest"
+        },
+        "earliest_approximate": {
+          "default": false,
+          "title": "Earliest Approximate",
+          "type": "boolean"
+        },
+        "earliest_exclusive": {
+          "default": false,
+          "title": "Earliest Exclusive",
+          "type": "boolean"
+        },
+        "latest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Latest"
+        },
+        "latest_approximate": {
+          "default": false,
+          "title": "Latest Approximate",
+          "type": "boolean"
+        },
+        "latest_exclusive": {
+          "default": false,
+          "title": "Latest Exclusive",
+          "type": "boolean"
+        }
+      },
+      "title": "UncertaintyPart",
+      "type": "object"
+    },
+    "ValidTime": {
+      "additionalProperties": false,
+      "description": "`temporal.valid_time` (registry \u00a77). Keys are `from` and `to` only.",
+      "properties": {
+        "from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "From"
+        },
+        "from_approximate": {
+          "default": false,
+          "title": "From Approximate",
+          "type": "boolean"
+        },
+        "to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "To"
+        },
+        "to_approximate": {
+          "default": false,
+          "title": "To Approximate",
+          "type": "boolean"
+        }
+      },
+      "title": "ValidTime",
+      "type": "object"
+    },
+    "Verification": {
+      "additionalProperties": false,
+      "description": "Who verified a knowledge state, how and when.",
+      "properties": {
+        "method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerificationMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "verified_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verified At"
+        },
+        "verified_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verified By"
+        }
+      },
+      "title": "Verification",
+      "type": "object"
+    },
+    "VerificationMethod": {
+      "enum": [
+        "deterministic_authoritative_source",
+        "corroboration_rules",
+        "human_review",
+        "maintainer_approved_workflow"
+      ],
+      "title": "VerificationMethod",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The base object contract (ADR-0019 Decision 1), fields in ADR order.\n\nNot instantiated directly: construct a typed subclass. ``epistemic`` has\nno default block: an absent block is not ``unknown``.\n\nA domain subclass extends ``TYPE_SPECS``; the map is validated and frozen\nwhen the class is defined::\n\n    class GlacialLake(Entity):\n        TYPE_SPECS = MappingProxyType(\n            {\n                **CORE_TYPE_SPECS,\n                **dict([extension_type(\"GlacialLake\", \"cryosphere\", \"glacial_lake\")]),\n            }\n        )",
+  "properties": {
+    "aliases": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Aliases",
+      "type": "array"
+    },
+    "epistemic": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EpistemicBlock"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "knowledge_state": {
+      "$ref": "#/$defs/KnowledgeStateBlock"
+    },
+    "licensing": {
+      "$ref": "#/$defs/ObjectLicensing"
+    },
+    "ontology_version": {
+      "title": "Ontology Version",
+      "type": "string"
+    },
+    "provenance": {
+      "$ref": "#/$defs/ProvenancePointer"
+    },
+    "relationships": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/RelationshipEntry"
+      },
+      "title": "Relationships",
+      "type": "array"
+    },
+    "schema_version": {
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "spatial": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SpatialBlock"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "subtype": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Subtype"
+    },
+    "tags": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "temporal": {
+      "$ref": "#/$defs/Temporal",
+      "default": {
+        "event_time": null,
+        "observation_time": null,
+        "system_time": null,
+        "valid_time": null
+      }
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "type": {
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "title",
+    "schema_version",
+    "ontology_version",
+    "knowledge_state",
+    "provenance",
+    "licensing"
+  ],
+  "title": "CRICObject",
+  "type": "object"
+}

@@ -41,7 +41,10 @@ FIXTURE_EMPTY_MARKERS = "<!-- BUILD-STATUS:START -->\n<!-- BUILD-STATUS:END -->\
 
 
 def _stub_test_count(monkeypatch: pytest.MonkeyPatch, count: int = FAKE_TEST_COUNT) -> None:
+    # derive_slice_state also shells out to pytest, so it is stubbed with the
+    # test count: every caller of this helper runs main() or generate_block().
     monkeypatch.setattr(gbs, "derive_test_count", lambda repo_root: count)
+    monkeypatch.setattr(gbs, "derive_slice_state", lambda repo_root: "met")
 
 
 # --- Required case 1 -------------------------------------------------------
@@ -309,3 +312,142 @@ def test_apply_block_leaves_content_outside_markers_untouched():
 def test_find_markers_raises_when_absent():
     with pytest.raises(RuntimeError):
         gbs.extract_block("no markers here")
+
+
+# --- slice_state: the first OKF slice validates end to end ------------------
+# derive_slice_state runs only tests/slice/test_slice.py, so these fake its
+# subprocess like the derive_test_count cases above.
+
+SLICE_PASSED = (
+    "....\n"
+    "PASSED tests/slice/test_slice.py::test_a\n"
+    "PASSED tests/slice/test_slice.py::test_b\n"
+    "2 passed in 0.40s\n"
+)
+
+
+def _slice_repo(tmp_path: Path) -> Path:
+    slice_dir = tmp_path / "tests" / "slice"
+    slice_dir.mkdir(parents=True)
+    (slice_dir / "test_slice.py").write_text("", encoding="utf-8")
+    return tmp_path
+
+
+def _fake_run(monkeypatch, returncode: int, stdout: str) -> list[list[str]]:
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, returncode, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(gbs.subprocess, "run", fake_run)
+    return calls
+
+
+def test_slice_state_is_met_when_every_slice_test_passed(tmp_path, monkeypatch):
+    calls = _fake_run(monkeypatch, 0, SLICE_PASSED)
+    assert gbs.derive_slice_state(_slice_repo(tmp_path)) == "met"
+    assert calls and calls[0][-1] == "tests/slice/test_slice.py"
+    assert "-rA" in calls[0]
+
+
+def test_slice_state_is_not_met_when_the_file_is_absent(tmp_path, monkeypatch):
+    calls = _fake_run(monkeypatch, 0, SLICE_PASSED)
+    assert gbs.derive_slice_state(tmp_path) == "not met"
+    assert calls == []
+
+
+def test_slice_state_is_not_met_when_a_slice_test_failed(tmp_path, monkeypatch):
+    stdout = (
+        "PASSED tests/slice/test_slice.py::test_a\n"
+        "FAILED tests/slice/test_slice.py::test_b - AssertionError\n"
+        "1 failed, 1 passed in 0.40s\n"
+    )
+    _fake_run(monkeypatch, 1, stdout)
+    assert gbs.derive_slice_state(_slice_repo(tmp_path)) == "not met"
+
+
+def test_slice_state_raises_when_no_slice_test_reported(tmp_path, monkeypatch):
+    _fake_run(monkeypatch, 0, "1 passed in 0.01s\n")
+    with pytest.raises(RuntimeError, match=r"\{slice_state\}"):
+        gbs.derive_slice_state(_slice_repo(tmp_path))
+
+
+def test_slice_state_raises_on_an_unexpected_exit_code(tmp_path, monkeypatch):
+    # 2: interrupted or a collection error; 5: no tests collected.
+    for code in (2, 5):
+        _fake_run(monkeypatch, code, "")
+        with pytest.raises(RuntimeError, match=r"\{slice_state\}"):
+            gbs.derive_slice_state(_slice_repo(tmp_path / str(code)))
+
+
+def test_slice_state_raises_on_exit_one_without_a_failed_test(tmp_path, monkeypatch):
+    _fake_run(monkeypatch, 1, SLICE_PASSED)
+    with pytest.raises(RuntimeError, match=r"\{slice_state\}"):
+        gbs.derive_slice_state(_slice_repo(tmp_path))
+
+
+def test_slice_state_raises_when_passed_lines_and_summary_disagree(tmp_path, monkeypatch):
+    stdout = "PASSED tests/slice/test_slice.py::test_a\n2 passed in 0.40s\n"
+    _fake_run(monkeypatch, 0, stdout)
+    with pytest.raises(RuntimeError, match=r"\{slice_state\}"):
+        gbs.derive_slice_state(_slice_repo(tmp_path))
+
+
+def test_block_reports_the_slice_state_with_its_real_scope(monkeypatch):
+    _stub_test_count(monkeypatch)
+    monkeypatch.setattr(gbs, "derive_slice_state", lambda repo_root: "not met")
+    block = gbs.generate_block(REPO_ROOT)
+    assert (
+        "- **First OKF slice (Source, Entity extension, Observation, 2 provenance "
+        "records) validates end to end:** not met\n" in block
+    )
+    assert "exit criterion" not in block
+
+
+# A skipped or xfailed slice test is not a pass: the summary must be nothing
+# but "<N> passed". Shapes copied from a real `pytest -q -rA` run.
+
+
+def test_slice_state_raises_when_a_slice_test_is_skipped(tmp_path, monkeypatch):
+    stdout = (
+        "PASSED tests/slice/test_slice.py::test_a\n"
+        "SKIPPED [1] tests/slice/test_slice.py:12: unconditional skip\n"
+        "1 passed, 1 skipped in 0.40s\n"
+    )
+    _fake_run(monkeypatch, 0, stdout)
+    with pytest.raises(RuntimeError, match=r"\{slice_state\}.*reports skipped"):
+        gbs.derive_slice_state(_slice_repo(tmp_path))
+
+
+def test_slice_state_raises_when_a_slice_test_is_xfailed(tmp_path, monkeypatch):
+    stdout = (
+        "PASSED tests/slice/test_slice.py::test_a\n"
+        "XFAIL tests/slice/test_slice.py::test_b\n"
+        "1 passed, 1 xfailed in 0.40s\n"
+    )
+    _fake_run(monkeypatch, 0, stdout)
+    with pytest.raises(RuntimeError, match=r"\{slice_state\}.*reports xfailed"):
+        gbs.derive_slice_state(_slice_repo(tmp_path))
+
+
+def test_slice_state_raises_on_xpassed_or_deselected(tmp_path, monkeypatch):
+    for word in ("xpassed", "deselected"):
+        stdout = f"PASSED tests/slice/test_slice.py::test_a\n1 passed, 1 {word} in 0.4s\n"
+        _fake_run(monkeypatch, 0, stdout)
+        with pytest.raises(RuntimeError, match=rf"\{{slice_state\}}.*reports {word}"):
+            gbs.derive_slice_state(_slice_repo(tmp_path / word))
+
+
+def test_slice_state_is_met_with_warnings(tmp_path, monkeypatch):
+    # A warning is not a test outcome; every slice test still passed.
+    stdout = SLICE_PASSED.replace("2 passed in", "2 passed, 1 warning in")
+    _fake_run(monkeypatch, 0, stdout)
+    assert gbs.derive_slice_state(_slice_repo(tmp_path)) == "met"
+
+
+def test_slice_state_raises_without_a_summary_line(tmp_path, monkeypatch):
+    stdout = "PASSED tests/slice/test_slice.py::test_a\n"
+    _fake_run(monkeypatch, 0, stdout)
+    with pytest.raises(RuntimeError, match=r"\{slice_state\}.*no '<N> passed"):
+        gbs.derive_slice_state(_slice_repo(tmp_path))
