@@ -434,7 +434,7 @@ the registry §7 rules it quotes. Where this task and the ADR differ, the ADR go
    - with `instant` true, `end` and `uncertainty.end` are rejected (AD13);
    - no temporal field marks inference: an inferred interval is bounds plus a
      `ProvenanceRecord` (AD14), so an `inferred` key is rejected by `extra="forbid"`.
-3. **Ordering (BF, BH, BP, BR, BS, BV, BZ):** one helper,
+3. **Ordering (BF, BH, BP, BR, BS, BV, BZ, CE, CF, CG):** one helper,
    `_offsets(lower, upper) -> OffsetInterval`. It returns the UTC offsets for which
    some instant satisfies both constraints: an interval with open or closed ends,
    possibly empty.
@@ -449,19 +449,26 @@ the registry §7 rules it quotes. Where this task and the ADR differ, the ADR go
    - A zoneless value against a zoned one reads the zoneless value at an unknown offset
      `o`; the pair holds for a half-line of `o`.
 
-   For each endpoint, the lower constraints are the nominal value and `earliest`, and
-   the upper constraints are the nominal value and `latest`. Within each of
-   `event_time`, `observation_time` and `valid_time`, collect `_offsets` for:
-   - every lower/upper pair of the same endpoint (BP, BS);
-   - every lower constraint of `start` against every upper constraint of `end` (BF, BR);
-   - a present `observation_time.acquisition_time`: as an upper constraint against
-     each of `start`'s lower constraints, and as a lower constraint against each of
-     `end`'s upper constraints (BV).
+   A value flagged approximate (`start_approximate`, `end_approximate`, or a part's
+   `approximate`) contributes no constraint at all (CE). For each endpoint, the lower
+   constraints are the unflagged nominal value and `earliest`, and the upper
+   constraints are the unflagged nominal value and `latest`. With `instant` true, a
+   present `acquisition_time` is both a lower and an upper constraint of `start` (CF).
 
-   Reject the dimension if the intersection of all those intervals with
-   `[-12:00, +14:00]` is empty (BZ): all its zoneless values share one offset. The
-   approximate flags take no part. For `valid_time`, `from` is the start and `to` is
-   the end; it has no bounds. The dimensions are not checked against each other.
+   Sides (CG): the start side is `start`'s constraints; the end side is `end`'s; a
+   non-instant `acquisition_time` is a side of its own. Within each of `event_time`,
+   `observation_time` and `valid_time`:
+   - **within a side**, collect `_offsets` for every lower/upper pair (BP, BS, CF), and
+     reject if their intersection with `[-12:00, +14:00]` is empty (BZ as narrowed by
+     CG);
+   - **across sides**, each pair is checked on its own with the widened comparison: it
+     fails only if its `_offsets` interval misses `[-12:00, +14:00]`. The pairs are
+     every lower constraint of `start` against every upper constraint of `end` (BF,
+     BR), and a non-instant `acquisition_time` as an upper constraint against `start`'s
+     lower constraints and as a lower constraint against `end`'s upper constraints (BV).
+
+   For `valid_time`, `from` is the start and `to` is the end; it has no bounds. The
+   dimensions are not checked against each other.
 4. **`system_time` (BX, CA):** `created_at <= updated_at`, compared as instants; the
    stored values stay the original strings.
 
@@ -520,8 +527,7 @@ def test_inferred_interval_is_bounds_and_no_temporal_inference_field():  # AD14,
     assert t.event_time.uncertainty.start.latest == "1994-08"
     bad({"event_time": {"inferred": True,
                         "uncertainty": {"start": {"earliest": "1994-07", "latest": "1994-08"}}}})
-    # The inference itself is a ProvenanceRecord's `transformation` (ADR-0019 AD7),
-    # covered by FP4's existing provenance tests.
+    # The lineage half lands with the CRICObject slice (CH); see the note after this block.
 
 def test_rainfall_with_uncertain_onset_and_end_is_lossless():
     u = {"start": {"earliest": "2024-07-01T10:00:00+05:45", "latest": "2024-07-01T11:00:00+05:45"},
@@ -576,17 +582,33 @@ def test_orphan_exclusive_flag_is_rejected():  # BD
 def test_ordering(block, raw, valid):  # BF, BH
     (ok if valid else bad)({block: raw})
 
-def _same_day(end_bound):
-    return {"start": "2024-07-01T10:00", "end": "2024-07-01T11:00",
-            "uncertainty": {"start": {"earliest": "2024-07-01T12:00Z", "latest": "2024-07-01T12:00Z"},
-                            "end": {"earliest": end_bound, "latest": end_bound}}}
+def test_offsets_per_side():  # CG: start side about -02:00, end side about -04:00
+    ok({"event_time": {"start": "2024-07-01T10:00", "end": "2024-07-01T11:00",
+        "uncertainty": {"start": {"earliest": "2024-07-01T12:00Z", "latest": "2024-07-01T12:00Z"},
+                        "end": {"earliest": "2024-07-01T15:00Z", "latest": "2024-07-01T15:00Z"}}}})
 
-@pytest.mark.parametrize("et,valid", [
-    (_same_day("2024-07-01T15:00Z"), False),  # needs about -02:00 and -04:00 at once
-    (_same_day("2024-07-01T13:00Z"), True),   # about -02:00 fits every check
+def test_one_side_shares_one_offset():  # CF, CG: nominal needs about -02:00, acquisition about +01:00
+    bad({"observation_time": {"instant": True, "start": "2024-07-01T10:00",
+         "acquisition_time": "2024-07-01T13:00",
+         "uncertainty": {"start": {"earliest": "2024-07-01T12:00Z", "latest": "2024-07-01T12:00Z"}}}})
+
+@pytest.mark.parametrize("flag,valid", [(True, True), (False, False)])
+def test_approximate_values_are_never_hard_limits(flag, valid):  # CE
+    (ok if valid else bad)({"event_time": {"start": "1994-08", "start_approximate": flag,
+        "end": "1994-09-01", "uncertainty": {"start": {"earliest": "1994-09-01"}}}})
+    (ok if valid else bad)({"event_time": {"start": "1994-09-02",   # bound at a month edge
+        "uncertainty": {"start": {"latest": "1994-09-01", "approximate": flag}}}})
+
+@pytest.mark.parametrize("ot,valid", [
+    ({"start": "2002-08-10T10:00:00Z", "acquisition_time": "2002-08-20T10:00:00Z"}, False),
+    ({"uncertainty": {"start": {"earliest": "2002-08-10T10:00:00Z", "latest": "2002-08-10T10:00:00Z"}},
+      "acquisition_time": "2002-08-20T10:00:00Z"}, False),
+    ({"start": "2002-08", "acquisition_time": "2002-08-12"}, True),
+    ({"start": "2002-08", "uncertainty": {"start": {"earliest": "2002-08-10", "latest": "2002-08-14"}},
+      "acquisition_time": "2002-08-12"}, True),
 ])
-def test_one_offset_per_dimension(et, valid):  # BZ
-    (ok if valid else bad)({"event_time": et})
+def test_instant_acquisition_is_the_same_moment(ot, valid):  # CF
+    (ok if valid else bad)({"observation_time": {"instant": True, **ot}})
 
 @pytest.mark.parametrize("et,valid", [
     ({"uncertainty": {"start": {"earliest": "2024-08-10"}, "end": {"latest": "2024-08-05"}}}, False),
@@ -649,6 +671,13 @@ def test_adr_0016_excluded_fields_are_rejected(block, raw):
 def test_precision_is_an_unvalidated_string_pending_d33():
     assert ok({"event_time": {"precision": "season"}}).event_time.precision == "season"
 ```
+
+The inferred-interval lineage is not fully a Task 8 test (ruling CH). Its integration
+test lands with the CRICObject slice (PR 5, Task 13, in this plan). It covers the owning
+object's `record_ids` pointing to a `ProvenanceRecord` whose `object_id` equals the
+object's id, that record's `parents`, and a `transformation` naming the temporal
+inference. Which temporal field the record inferred is outside the current contract;
+the transformation text names it.
 
 The conflicting-dates row (two Claims) is not a Task 8 test. `Claim` has no subtype
 contract yet (see ADR-0021's two-Claim negative test, ruling BT); the test is deferred to PR 5's `Claim`
