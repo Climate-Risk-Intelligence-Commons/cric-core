@@ -6,6 +6,7 @@ stored type map (ADR-0004 decision 5, ADR-0020) and the Observation subtype
 """
 
 import copy
+import typing
 from types import MappingProxyType
 
 import pytest
@@ -538,3 +539,84 @@ def test_source_subclass_with_other_fields_is_allowed():
         archive: str | None = None
 
     assert "archive" in ArchiveSource.model_fields
+
+
+# --- key closure cannot be reopened by a subclass (DQ) --------------------
+
+
+@pytest.mark.parametrize(
+    ("config", "reason"),
+    [
+        ({"extra": "allow"}, "extra='allow', frozen=True"),
+        ({"extra": "ignore"}, "extra='ignore', frozen=True"),
+        ({"frozen": False}, "extra='forbid', frozen=False"),
+    ],
+)
+@pytest.mark.parametrize("base", [Entity, SourceObject, Observation])
+def test_subclass_may_not_loosen_model_config(base, config, reason):
+    from pydantic import ConfigDict
+
+    with pytest.raises(
+        TypeError, match=rf"must keep model_config extra='forbid' and frozen=True.*{reason}"
+    ):
+        type("Loose", (base,), {"model_config": ConfigDict(**config)})
+
+
+def test_subclass_restating_the_closed_config_is_allowed():
+    from pydantic import ConfigDict
+
+    class Restated(Entity):
+        model_config = ConfigDict(extra="forbid", frozen=True)
+
+    assert Restated.model_config["extra"] == "forbid"
+
+
+def test_source_subclass_alias_choices_naming_uris_is_refused():  # Codex r2 N1
+    from pydantic import AliasChoices, Field
+
+    with pytest.raises(TypeError, match=r"a Source may not declare \['uris'\]"):
+
+        class ChoiceSource(SourceObject):
+            x: str | None = Field(default=None, validation_alias=AliasChoices("uris", "x"))
+
+
+def test_source_subclass_alias_path_starting_at_uris_is_refused():
+    from pydantic import AliasPath, Field
+
+    with pytest.raises(TypeError, match=r"a Source may not declare \['uris'\]"):
+
+        class PathSource(SourceObject):
+            first: str | None = Field(default=None, validation_alias=AliasPath("uris", 0))
+
+
+def test_source_subclass_plain_alias_publisher_is_refused():
+    from pydantic import Field
+
+    with pytest.raises(TypeError, match=r"a Source may not declare \['publisher'\]"):
+
+        class AliasPublisher(SourceObject):
+            issuer: str | None = Field(default=None, alias="publisher")
+
+
+def test_source_subclass_validation_alias_str_is_refused():
+    from pydantic import Field
+
+    with pytest.raises(TypeError, match=r"a Source may not declare \['uris'\]"):
+
+        class StrAlias(SourceObject):
+            links: tuple[str, ...] = Field(default=(), validation_alias="uris")
+
+
+def test_forbidden_keys_cannot_be_cleared_by_a_subclass():
+    with pytest.raises(TypeError, match=r"a Source may not declare \['uris'\]"):
+
+        class Cleared(SourceObject):
+            _FORBIDDEN_KEYS: typing.ClassVar[frozenset[str]] = frozenset()
+            uris: tuple[str, ...] = ()
+
+
+def test_entity_subclass_may_use_the_source_forbidden_names():
+    class Catalogue(Entity):
+        publisher: str | None = None
+
+    assert "publisher" in Catalogue.model_fields

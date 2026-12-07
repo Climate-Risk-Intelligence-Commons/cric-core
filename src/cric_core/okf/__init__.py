@@ -20,8 +20,10 @@ Rules enforced here:
   ``retrieved_at``) must be a quoted string in the ADR-0021 zoned-timestamp
   grammar, so ``'0'``, ``'2024'`` and ``'2024-10-01'`` are refused. That
   string is then parsed by the Freeze Point 4 model's ``datetime`` field: it
-  is not kept verbatim, :func:`dumps` may write an equal instant in another
-  form (``+00:00`` as ``Z``), and digits past microseconds are dropped.
+  is not kept verbatim, and :func:`dumps` may write an equal instant in another
+  form (``+00:00`` as ``Z``). A fraction finer than microseconds (more than 6
+  digits) is refused rather than silently truncated; keeping it needs a
+  Freeze Point 4 migration (follow-up).
   Other Pydantic coercion is the models' own. :func:`dumps` quotes every
   temporal value itself.
 - The loader dispatches on the file's ``type`` through the ``types`` map and
@@ -29,6 +31,10 @@ Rules enforced here:
   the whole map: each class declares ``type`` as ``Literal[name]`` with
   default ``name`` (or is the core class of a core name) and has ``name`` in
   its ``TYPE_SPECS``, and no two names share a domain (namespace, segment).
+  Known limitation (ruling DR, a D37 follow-up): a declared ``Literal`` is
+  taken as ownership, so a caller who maps a class that declares the right
+  ``Literal`` but omits the real class's fields still loads through it; only
+  an authoritative name-to-class registry can close that.
   ``DataAsset`` is not a default type: its URI and hash keys are a subtype
   contract outside Freeze Point 2.
 - A ``ProvenanceRecord`` file may carry no key, at any depth, outside the
@@ -55,7 +61,7 @@ See ``decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md``,
 from __future__ import annotations
 
 import hashlib
-import math
+import re
 import types as _types
 import typing
 from collections import deque
@@ -71,6 +77,7 @@ from yaml.constructor import ConstructorError
 
 from cric_core.identifiers import CricId, InvalidCricId
 from cric_core.objects import CORE_TYPE_CLASSES, CRICObject, Observation
+from cric_core.objects.blocks import non_finite_path
 from cric_core.provenance import ProvenanceRecord
 from cric_core.temporal import ZonedTimestamp
 from cric_core.type_registry import CORE_TYPE_SPECS
@@ -297,6 +304,9 @@ def _is_free_form(annotation: Any) -> bool:
 
 
 _ZONED: Final = TypeAdapter(ZonedTimestamp)
+# The fraction of an already grammar-checked timestamp: its only '.'.
+_FRACTION: Final = re.compile(r"\.([0-9]+)")
+_MAX_FRACTION_DIGITS: Final = 6  # a Python datetime holds microseconds
 _JSON_OBJECT: Final = TypeAdapter(dict[str, JsonValue])
 
 
@@ -332,6 +342,15 @@ def _check_record_keys(
                     f"ProvenanceRecord {path}{key} must be a zoned timestamp "
                     f"(ADR-0021), got {value!r}: {exc.errors()[0]['msg']}"
                 ) from exc
+            fraction = _FRACTION.search(value)
+            if fraction is not None and len(fraction[1]) > _MAX_FRACTION_DIGITS:
+                raise OkfError(
+                    f"ProvenanceRecord {path}{key} {value!r} has "
+                    f"{len(fraction[1])} fractional-second digits; the Freeze "
+                    f"Point 4 model keeps microseconds ({_MAX_FRACTION_DIGITS} "
+                    "digits) and would silently truncate it. Finer precision "
+                    "needs a model migration (follow-up)."
+                )
         if _is_free_form(field.annotation):
             free_form.append((f"{path}{key}", value))
         elif isinstance(value, Mapping):
@@ -362,15 +381,9 @@ def _check_json_object(path: str, value: Any) -> None:
         raise OkfError(
             f"ProvenanceRecord {path} must be a JSON object (dict[str, JsonValue]): {exc}"
         ) from exc
-    stack: list[Any] = [value]
-    while stack:
-        item = stack.pop()
-        if isinstance(item, float) and not math.isfinite(item):
-            raise OkfError(f"ProvenanceRecord {path} holds a non-finite number")
-        if isinstance(item, dict):
-            stack.extend(item.values())
-        elif isinstance(item, list):
-            stack.extend(item)
+    bad = non_finite_path(value, path)
+    if bad is not None:
+        raise OkfError(f"ProvenanceRecord {bad} holds a non-finite number")
 
 
 def _load_record(data: dict[Any, Any]) -> ProvenanceRecord:

@@ -25,7 +25,11 @@ Rules enforced here:
   stops at the first Source, so nothing forbids it.
 - A Source has no ``uris`` or ``publisher`` key: the PRD gives ``Source``
   neither attribute; the provider is on the ProvenanceRecord's ``source``. A
-  ``SourceObject`` subclass that declares either is refused when it is defined.
+  ``SourceObject`` subclass with a field accepting either key (by name,
+  ``alias``, ``validation_alias``, ``AliasChoices`` or ``AliasPath``) is
+  refused when it is defined.
+- Key closure cannot be reopened: every subclass must keep ``extra="forbid"``
+  and ``frozen=True``, checked when it is defined.
 - ``CORE_TYPE_CLASSES`` maps each core type that has a class to that class;
   the OKF loader's default type map is this mapping.
 - An Observation's time is ``temporal.observation_time`` and must state
@@ -43,6 +47,8 @@ from types import MappingProxyType
 from typing import Annotated, Any, ClassVar, Final, Literal, Self
 
 from pydantic import (
+    AliasChoices,
+    AliasPath,
     BaseModel,
     ConfigDict,
     StrictStr,
@@ -75,6 +81,30 @@ _SOURCE: Final = "Source"
 NonEmptyStr = Annotated[StrictStr, StringConstraints(min_length=1)]
 
 
+_SOURCE_FORBIDDEN: Final = frozenset({"uris", "publisher"})
+
+
+def _input_keys(name: str, field: Any) -> set[str]:
+    """Every top-level input key a field accepts: its name, ``alias``, and
+    ``validation_alias`` (a str, each ``AliasChoices`` choice, and the first
+    element of each ``AliasPath``). Pydantic 2.14 exposes no resolved list."""
+    keys = {name}
+    if isinstance(field.alias, str):
+        keys.add(field.alias)
+    va = field.validation_alias
+    paths: list[list[str | int]] = []
+    if isinstance(va, str):
+        keys.add(va)
+    elif isinstance(va, AliasPath):
+        paths = [va.convert_to_aliases()]
+    elif isinstance(va, AliasChoices):
+        paths = va.convert_to_aliases()
+    for path in paths:
+        if path and isinstance(path[0], str):
+            keys.add(path[0])
+    return keys
+
+
 class CRICObject(BaseModel):
     """The base object contract (ADR-0019 Decision 1), fields in ADR order.
 
@@ -96,6 +126,9 @@ class CRICObject(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     TYPE_SPECS: ClassVar[Mapping[str, TypeSpec]] = CORE_TYPE_SPECS
+    # Input keys no field of this class or its subclasses may accept. Collected
+    # over the whole MRO, so a subclass cannot clear its parent's set.
+    _FORBIDDEN_KEYS: ClassVar[frozenset[str]] = frozenset()
 
     id: ObjectId
     type: StrictStr
@@ -117,6 +150,27 @@ class CRICObject(BaseModel):
     def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
         super().__pydantic_init_subclass__(**kwargs)
         cls.TYPE_SPECS = validate_type_specs(cls.TYPE_SPECS)
+        config = cls.model_config
+        if config.get("extra") != "forbid" or config.get("frozen") is not True:
+            raise TypeError(
+                f"{cls.__name__}: a CRICObject subclass must keep "
+                "model_config extra='forbid' and frozen=True (ADR-0019 key "
+                f"closure); got extra={config.get('extra')!r}, "
+                f"frozen={config.get('frozen')!r}"
+            )
+        forbidden: set[str] = set()
+        for base in cls.__mro__:
+            forbidden.update(vars(base).get("_FORBIDDEN_KEYS", ()))
+        accepted = {
+            key for name, field in cls.model_fields.items() for key in _input_keys(name, field)
+        }
+        clash = sorted(accepted & forbidden)
+        if clash:
+            raise TypeError(
+                f"{cls.__name__}: a Source may not declare {clash}, as a field "
+                "name or any alias; the PRD gives Source neither attribute "
+                "(ADR-0019)"
+            )
 
     @model_validator(mode="after")
     def _check_type(self) -> Self:
@@ -160,33 +214,17 @@ class Entity(CRICObject):
     """A core ``Entity``; no fields beyond the base."""
 
 
-_SOURCE_FORBIDDEN: Final = frozenset({"uris", "publisher"})
-
-
 class SourceObject(CRICObject):
     """A core ``Source``: the base fields only, and exempt from the lineage minimum.
 
-    A subclass may add fields, but never ``uris`` or ``publisher`` (ADR-0019):
-    defining one that does raises ``TypeError``.
+    A subclass may add fields, but no field may accept ``uris`` or
+    ``publisher`` as an input key, by name or any alias (ADR-0019): defining
+    one raises ``TypeError``.
     """
 
-    type: Literal["Source"] = "Source"
+    _FORBIDDEN_KEYS: ClassVar[frozenset[str]] = _SOURCE_FORBIDDEN
 
-    @classmethod
-    def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
-        super().__pydantic_init_subclass__(**kwargs)
-        declared = {
-            key
-            for name, field in cls.model_fields.items()
-            for key in (name, field.alias, field.validation_alias)
-            if isinstance(key, str)
-        }
-        forbidden = sorted(declared & _SOURCE_FORBIDDEN)
-        if forbidden:
-            raise TypeError(
-                f"{cls.__name__}: a Source may not declare {forbidden}; the PRD "
-                "gives Source neither attribute (ADR-0019)"
-            )
+    type: Literal["Source"] = "Source"
 
 
 class ValueUncertainty(BaseModel):

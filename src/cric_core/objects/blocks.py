@@ -223,13 +223,51 @@ def _polygon(value: Any, where: str) -> None:
             raise ValueError(f"{where}[{n}]: a linear ring must be closed")
 
 
+def non_finite_path(value: Any, path: str = "") -> str | None:
+    """The path of the first NaN or infinite float in a JSON value, or None.
+
+    Shared by the spatial block and the OKF record checks; iterative, so depth
+    is not limited by the Python stack.
+    """
+    stack: list[tuple[Any, str]] = [(value, path)]
+    while stack:
+        item, at = stack.pop()
+        if isinstance(item, float) and not math.isfinite(item):
+            return at or "(root)"
+        if isinstance(item, dict):
+            stack.extend((v, f"{at}.{k}" if at else str(k)) for k, v in item.items())
+        elif isinstance(item, list):
+            stack.extend((v, f"{at}[{n}]") for n, v in enumerate(item))
+    return None
+
+
+def _member_bbox(value: Any, where: str) -> None:
+    """An RFC 7946 §5 ``bbox`` member: 2n finite numbers, n = 2 or 3, in range."""
+    if not isinstance(value, list) or len(value) not in (4, 6):
+        raise ValueError(f"{where}: a bbox is an array of 4 or 6 numbers")
+    for n in value:
+        if isinstance(n, bool) or not isinstance(n, int | float):
+            raise ValueError(f"{where}: a bbox value must be a number, not {n!r}")  # noqa: TRY004
+        if not math.isfinite(n):
+            raise ValueError(f"{where}: a bbox value must be finite")
+    half = len(value) // 2
+    west, south, east, north = value[0], value[1], value[half], value[half + 1]
+    _check_lon_lat(west, south, f"{where}: ")
+    _check_lon_lat(east, north, f"{where}: ")
+    # west > east is a box crossing the antimeridian (RFC 7946 §5.2).
+    if south > north:
+        raise ValueError(f"{where}: a bbox must satisfy south <= north")
+
+
 def _check_geometry(geometry: Any, where: str = "geometry") -> None:
     """Check one RFC 7946 geometry, recursing into a GeometryCollection."""
     if not isinstance(geometry, dict):
         raise ValueError(f"{where}: must be a GeoJSON geometry object")  # noqa: TRY004
     kind = geometry.get("type")
-    if kind not in _GEOMETRY_TYPES:
+    if not isinstance(kind, str) or kind not in _GEOMETRY_TYPES:
         raise ValueError(f"{where}.type must be one of {sorted(_GEOMETRY_TYPES)}")
+    if "bbox" in geometry:
+        _member_bbox(geometry["bbox"], f"{where}.bbox")
     if kind == _COLLECTION:
         if "geometries" not in geometry:
             raise ValueError(f"{where}: a GeometryCollection needs `geometries`")
@@ -266,6 +304,8 @@ class SpatialBlock(_Block):
     geometry types (a GeometryCollection may nest), each position 2-3 finite
     numbers with longitude in [-180, 180] and latitude in [-90, 90], a
     LineString of 2 or more positions, and closed Polygon rings of 4 or more.
+    A ``bbox`` member, at any level, is 4 or 6 finite numbers in range.
+    Foreign members are allowed but must be finite JSON values throughout.
     Ring winding order is not checked. It is the one mutable container in this
     module: a dict cannot be frozen by Pydantic.
     """
@@ -284,6 +324,9 @@ class SpatialBlock(_Block):
         if self.geometry is not None:
             if self.crs != _WGS84:
                 raise ValueError(f"inline GeoJSON geometry requires crs {_WGS84}")
+            bad = non_finite_path(self.geometry, "geometry")
+            if bad is not None:
+                raise ValueError(f"{bad}: every number in a geometry must be finite")
             _check_geometry(self.geometry)
         # min_lon > max_lon is a box crossing the antimeridian (RFC 7946 §5).
         if self.bbox is not None and self.bbox[1] > self.bbox[3]:

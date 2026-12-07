@@ -704,3 +704,50 @@ def test_type_map_entry_bound_to_the_wrong_name():
         "SourceObject is not bound to 'Entity'",
         types={**DEFAULT_TYPES, "Entity": SourceObject},
     )
+
+
+# --- PR 5 residuals: geometry error boundary, timestamp precision ---------
+
+
+@pytest.mark.parametrize(
+    "geometry",
+    [
+        "    type: []\n    coordinates: [0, 0]\n",
+        "    type: {a: 1}\n    coordinates: [0, 0]\n",
+        "    type: 1\n    coordinates: [0, 0]\n",
+        "    type: Point\n    coordinates: {a: 1}\n",
+        "    type: Point\n    coordinates: [[0, 0]]\n",
+        "    type: Point\n    coordinates: [0, 0]\n    bbox: [999]\n",
+        "    type: Point\n    coordinates: [0, 0]\n    x: .nan\n",
+        "    type: Polygon\n    coordinates: [[1, 2]]\n",
+        "    type: MultiPolygon\n    coordinates: [[[[0, 0], 1]]]\n",
+        "    type: GeometryCollection\n    geometries: [1, [], {type: []}]\n",
+        "    type: GeometryCollection\n    geometries: {a: 1}\n",
+        "    type: LineString\n    coordinates: 7\n",
+    ],
+)
+def test_malformed_geometry_through_loads_is_always_an_okf_error(geometry):
+    text = obs_text(**{"title: Lake area\n": "title: Lake area\nspatial:\n  geometry:\n" + geometry})
+    with pytest.raises(
+        OkfError, match=r"invalid Observation: 1 validation error for Observation\nspatial\n  Value error, geometry"
+    ):
+        loads(text)
+
+
+@pytest.mark.parametrize("fraction", [".1234567", ".123456789"])
+def test_record_timestamp_finer_than_microseconds_is_refused(fraction):  # Codex r2 N5
+    text = record_text(**{"'2026-09-05T10:00:00Z'": f"'2026-09-05T10:00:00{fraction}Z'"})
+    rejects(
+        text,
+        "acquisition.retrieved_at",
+        f"has {len(fraction) - 1} fractional-second digits",
+        "keeps microseconds",
+        "migration",
+    )
+
+
+def test_record_timestamp_with_microseconds_loads_unchanged():
+    text = record_text(**{"'2026-09-05T10:00:00Z'": "'2026-09-05T10:00:00.123456Z'"})
+    doc_ = loads(text)
+    assert doc_.node.acquisition.retrieved_at.microsecond == 123456
+    assert "'2026-09-05T10:00:00.123456Z'" in dumps(doc_)

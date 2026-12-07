@@ -496,3 +496,61 @@ def test_plain_string_number_gets_no_exponent_hint():
         Confidence(value="0.9", scale="p")
     assert "1.0e-3" not in str(exc.value)
     assert "must be a number, not a bool or str" in str(exc.value)
+
+
+# --- GeoJSON members and malformed types (Codex r2 N3, N4; re-review R2) ---
+
+_PT = {"type": "Point", "coordinates": [0, 0]}
+
+
+@pytest.mark.parametrize(
+    "bbox", [[-1, -1, 1, 1], [-1, -1, 0, 1, 1, 10], [170, -10, -170, 10]]
+)
+def test_valid_bbox_member(bbox):
+    assert SpatialBlock(geometry={**_PT, "bbox": bbox}).geometry["bbox"] == bbox
+
+
+@pytest.mark.parametrize(
+    ("bbox", "msg"),
+    [
+        ([999], "a bbox is an array of 4 or 6 numbers"),  # Codex r2 N3
+        ([0, 0, 1], "a bbox is an array of 4 or 6 numbers"),
+        ("0,0,1,1", "a bbox is an array of 4 or 6 numbers"),
+        ([0, 0, True, 1], "a bbox value must be a number, not True"),
+        ([0, 0, "1", 1], "a bbox value must be a number, not '1'"),
+        ([-200, 0, 1, 1], "geometry.bbox: longitude must be in [-180, 180]"),
+        ([0, 0, 1, 95], "geometry.bbox: latitude must be in [-90, 90]"),
+        ([0, 0, 0, 200, 1, 0], "geometry.bbox: longitude"),  # 3D: east is [3]
+        ([0, 10, 1, -10], "a bbox must satisfy south <= north"),
+    ],
+)
+def test_invalid_bbox_member_is_rejected(bbox, msg):
+    rejects(SpatialBlock, (), msg, geometry={**_PT, "bbox": bbox})
+
+
+def test_invalid_bbox_member_inside_a_collection_is_rejected():
+    geometry = {
+        "type": "GeometryCollection",
+        "geometries": [{**_PT, "bbox": [999]}],
+    }
+    rejects(SpatialBlock, (), "geometry.geometries[0].bbox: a bbox is", geometry=geometry)
+
+
+def test_finite_foreign_members_are_allowed():
+    geometry = {**_PT, "name": "x", "meta": {"weights": [0.5, 1], "ok": None}}
+    assert SpatialBlock(geometry=geometry).geometry["meta"]["ok"] is None
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_foreign_member_is_rejected(bad):
+    rejects(
+        SpatialBlock,
+        (),
+        "geometry.meta.deep[1]: every number in a geometry must be finite",
+        geometry={**_PT, "meta": {"deep": [1.0, bad]}},
+    )
+
+
+@pytest.mark.parametrize("kind", [[], {}, 1, None, True])
+def test_non_string_geometry_type_is_a_value_error(kind):  # Codex r2 N4
+    rejects(SpatialBlock, (), "geometry.type must be one of", geometry={"type": kind, "coordinates": [0, 0]})
