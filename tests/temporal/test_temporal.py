@@ -15,9 +15,21 @@ def ok(raw):
     return Temporal.model_validate(raw)
 
 
-def bad(raw):
-    with pytest.raises(ValidationError):
+def bad(raw, match=None):
+    with pytest.raises(ValidationError, match=match):
         Temporal.model_validate(raw)
+
+
+ORDER = "§7 Order"
+CF = r"acquisition_time \(CF\)"
+
+
+def bad_order(raw):
+    bad(raw, match=ORDER)
+
+
+def bad_cf(raw):
+    bad(raw, match=CF)
 
 
 def test_year_only_event_is_kept_verbatim():
@@ -185,7 +197,7 @@ def test_valid_uncertainty(u):
     ],
 )
 def test_empty_part_is_rejected(u):  # BP
-    bad({"event_time": {"uncertainty": u}})
+    bad_order({"event_time": {"uncertainty": u}})
 
 
 def test_strict_and_inclusive_bounds_are_distinct_and_null_flag_is_false():
@@ -247,7 +259,7 @@ def test_orphan_exclusive_flag_is_rejected():  # BD
     ],
 )
 def test_ordering(block, raw, valid):  # BF, BH
-    (ok if valid else bad)({block: raw})
+    (ok if valid else bad_order)({block: raw})
 
 
 def test_offsets_per_side():  # CG: start side about -02:00, end side about -04:00
@@ -277,7 +289,7 @@ def test_offsets_per_side():  # CG: start side about -02:00, end side about -04:
 def test_local_start_with_zoned_bounds_against_zoned_end(
     end, valid
 ):  # CJ: BR's direct zoned check
-    (ok if valid else bad)(
+    (ok if valid else bad_order)(
         {
             "event_time": {
                 "start": "2024-07-01T10:00:00",
@@ -295,7 +307,7 @@ def test_local_start_with_zoned_bounds_against_zoned_end(
 
 @pytest.mark.parametrize("flag,valid", [(True, True), (False, False)])
 def test_approximate_values_are_never_hard_limits(flag, valid):  # CE
-    (ok if valid else bad)(
+    (ok if valid else bad_order)(
         {
             "event_time": {
                 "start": "1994-08",
@@ -305,7 +317,7 @@ def test_approximate_values_are_never_hard_limits(flag, valid):  # CE
             }
         }
     )
-    (ok if valid else bad)(
+    (ok if valid else bad_order)(
         {
             "event_time": {
                 "start": "1994-09-02",  # bound at a month edge
@@ -319,7 +331,7 @@ def test_approximate_values_are_never_hard_limits(flag, valid):  # CE
 
 @pytest.mark.parametrize("start,valid", [("1994-08-25", True), ("1994-08-05", False)])
 def test_exact_bound_still_limits_beside_an_approximate_one(start, valid):  # CL
-    (ok if valid else bad)(
+    (ok if valid else bad_order)(
         {
             "event_time": {
                 "start": start,
@@ -390,7 +402,7 @@ def test_orphan_approximate_flag_is_rejected(block, raw):  # CL
     ],
 )
 def test_instant_acquisition_is_the_same_moment(ot, valid):  # CF
-    (ok if valid else bad)({"observation_time": {"instant": True, **ot}})
+    (ok if valid else bad_cf)({"observation_time": {"instant": True, **ot}})
 
 
 @pytest.mark.parametrize(
@@ -417,7 +429,7 @@ def test_instant_acquisition_is_the_same_moment(ot, valid):  # CF
     ],
 )
 def test_joint_endpoints(et, valid):  # BR
-    (ok if valid else bad)({"event_time": et})
+    (ok if valid else bad_order)({"event_time": et})
 
 
 @pytest.mark.parametrize(
@@ -434,7 +446,7 @@ def test_joint_endpoints(et, valid):  # BR
     ],
 )
 def test_nominal_overlaps_its_bounds(et, valid):  # BS
-    (ok if valid else bad)({"event_time": et})
+    (ok if valid else bad_order)({"event_time": et})
 
 
 @pytest.mark.parametrize("v", ["1994-08-03T10:30", "1994-08-03T10:30Z"])
@@ -455,6 +467,10 @@ def test_seconds_are_optional(v):  # BO
         "1994-08-03T10:30-00:00",
         "0000",
         " 1994",
+        "1994-08-03T10:30:00+14:01",
+        "1994-08-03T10:30:00-12:01",
+        "1994-13",
+        "1994\n",
     ],
 )
 def test_grammar_rejections(v):  # BI, BO
@@ -463,7 +479,7 @@ def test_grammar_rejections(v):  # BI, BO
 
 @pytest.mark.parametrize("acq,valid", [("2002-08-20", False), ("2002-08-12", True)])
 def test_acquisition_time_lies_within_the_observation(acq, valid):  # BV
-    (ok if valid else bad)(
+    (ok if valid else bad_order)(
         {
             "observation_time": {
                 "start": "2002-08-10",
@@ -475,7 +491,7 @@ def test_acquisition_time_lies_within_the_observation(acq, valid):  # BV
 
 
 def test_system_time_created_at_not_after_updated_at():  # BX
-    bad(
+    bad_order(
         {
             "system_time": {
                 "created_at": "2024-10-02T00:00:00Z",
@@ -544,3 +560,51 @@ def test_precision_is_an_unvalidated_string_pending_d33():
 )
 def test_grammar_boundaries_are_accepted_verbatim(v):  # BI, BO: edges of the ranges
     assert ok({"event_time": {"start": v}}).event_time.start == v
+
+
+def test_valid_time_accepts_and_emits_only_registry_keys():  # FP3 key closure
+    bad({"valid_time": {"valid_from": "2002-08-14"}})
+    t = ok({"valid_time": {"from": "2002-08-14"}})
+    assert t.model_dump(exclude_defaults=True)["valid_time"] == {"from": "2002-08-14"}
+    assert "valid_from" not in t.model_dump()["valid_time"]
+
+
+def test_precision_is_a_strict_string():
+    bad({"event_time": {"precision": 7}})
+
+
+def test_system_time_minute_value_covers_its_minute():  # BX, §7 Periods
+    t = ok(
+        {
+            "system_time": {
+                "created_at": "2024-10-01T10:30:30Z",
+                "updated_at": "2024-10-01T10:30Z",
+            }
+        }
+    )
+    assert t.system_time.updated_at == "2024-10-01T10:30Z"
+
+
+def test_superseded_at_has_no_order_check():  # §7 states none
+    ok(
+        {
+            "system_time": {
+                "created_at": "2024-10-02T00:00:00Z",
+                "updated_at": "2024-10-03T00:00:00Z",
+                "superseded_at": "2024-10-01T00:00:00Z",
+            }
+        }
+    )
+
+
+@pytest.mark.parametrize("acq", ["2002-08-09T10:00:00Z", "2002-08-11T10:00:00Z"])
+def test_instant_acquisition_is_rejected_before_and_after_start(acq):  # CF
+    bad_cf(
+        {
+            "observation_time": {
+                "instant": True,
+                "start": "2002-08-10T10:00:00Z",
+                "acquisition_time": acq,
+            }
+        }
+    )

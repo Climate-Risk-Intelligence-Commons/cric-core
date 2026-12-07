@@ -335,21 +335,22 @@ class _Interval(_Frozen):
             raise ValueError("an instant has no `end` or `uncertainty.end` (AD13)")
         start_lo, start_hi = self._start_side()
         end_lo, end_hi = self._end_side()
-        if self.instant:
-            start_lo += acquisition
-            start_hi += acquisition
         _check_pairs(start_lo, start_hi, "start")
         _check_pairs(end_lo, end_hi, "end")
         _check_pairs(start_lo, end_hi, "start/end")
-        if not self.instant:
-            _check_pairs(start_lo, acquisition, "acquisition_time")
-            _check_pairs(acquisition, end_hi, "acquisition_time")
+        if self.instant:
+            # CF: the acquisition is the same moment as `start`, both directions.
+            _check_pairs(start_lo, acquisition, "acquisition_time (CF)")
+            _check_pairs(acquisition, start_hi, "acquisition_time (CF)")
+        else:
+            _check_pairs(start_lo, acquisition, "acquisition_time (BV)")
+            _check_pairs(acquisition, end_hi, "acquisition_time (BV)")
 
 
 class EventTime(_Interval):
     """`temporal.event_time` (registry §7)."""
 
-    precision: str | None = None
+    precision: StrictStr | None = None
 
     @model_validator(mode="after")
     def _order(self) -> Self:
@@ -376,9 +377,16 @@ class ObservationTime(_Interval):
 
 
 class ValidTime(_Frozen):
-    """`temporal.valid_time` (registry §7). Dump with ``by_alias=True``."""
+    """`temporal.valid_time` (registry §7). Keys are `from` and `to` only."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
+    # Only the registry keys `from`/`to` are accepted or emitted (FP3 key closure).
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+        validate_by_alias=True,
+        validate_by_name=False,
+        serialize_by_alias=True,
+    )
 
     valid_from: PartialTime | None = Field(None, alias="from")
     to: PartialTime | None = None
