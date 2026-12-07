@@ -1,6 +1,6 @@
 """Tests for `cric_core.objects.blocks` (Freeze Point 2, ADR-0019).
 
-Covers ADR-0012 (negative-case values), ADR-0015 (CRS) and ADR-0021 (verbatim
+Covers registry §6 (negative-case values), ADR-0015 (CRS) and ADR-0021 (verbatim
 zoned timestamps) as they bite in the object component blocks.
 """
 
@@ -27,9 +27,15 @@ ID_B = "CRIC:source:source:01M170K23J3NSDPPZTZQ546JAF"
 SHA = "a" * 64
 
 
-def rejects(model, **kwargs):
-    with pytest.raises(ValidationError):
+def rejects(model, loc, msg=None, **kwargs):
+    """Assert construction fails with an error at `loc` (and containing `msg`)."""
+    with pytest.raises(ValidationError) as exc:
         model(**kwargs)
+    errors = exc.value.errors()
+    hits = [e for e in errors if e["loc"][: len(loc)] == tuple(loc)]
+    assert hits, f"no error at {tuple(loc)}: {errors}"
+    if msg is not None:
+        assert any(msg in e["msg"] or msg == e["type"] for e in hits), errors
 
 
 # --- valid ---------------------------------------------------------------
@@ -129,16 +135,27 @@ def test_epistemic_with_confidence_block():
     assert e.confidence.scale == "probability"
 
 
+def test_bbox_crossing_antimeridian_accepted():
+    assert SpatialBlock(bbox=(170.0, -10.0, -170.0, 10.0)).bbox == (
+        170.0,
+        -10.0,
+        -170.0,
+        10.0,
+    )
+
+
 # --- rejected ------------------------------------------------------------
+
+EXTRA = "extra_forbidden"
 
 
 @pytest.mark.parametrize("bad", ["false", "absent", "not detected"])
 def test_epistemic_status_rejects_negative_words(bad):
-    rejects(EpistemicBlock, status=bad)
+    rejects(EpistemicBlock, ("status",), "enum", status=bad)
 
 
 def test_negative_case_false_rejected():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not a valid NegativeCaseValue"):
         NegativeCaseValue("false")
 
 
@@ -153,56 +170,133 @@ def test_negative_case_members():
     }
 
 
-@pytest.mark.parametrize("bad", [1.5, -0.1, True, "0.9", float("nan")])
-def test_relationship_confidence_rejected(bad):
-    rejects(RelationshipEntry, predicate="fed_by", target=ID_A, confidence=bad)
+@pytest.mark.parametrize("bad", [1.5, -0.1])
+def test_relationship_confidence_out_of_range(bad):
+    rejects(
+        RelationshipEntry,
+        (),
+        "must be in [0, 1]",
+        predicate="fed_by",
+        target=ID_A,
+        confidence=bad,
+    )
 
 
-@pytest.mark.parametrize("bad", [True, "4", float("inf")])
-def test_confidence_value_strict(bad):
-    rejects(Confidence, value=bad, scale="s")
+@pytest.mark.parametrize("bad", [True, "0.9"])
+def test_relationship_confidence_not_a_number(bad):
+    rejects(
+        RelationshipEntry,
+        ("confidence",),
+        "not a bool or str",
+        predicate="fed_by",
+        target=ID_A,
+        confidence=bad,
+    )
+
+
+def test_relationship_confidence_nan():
+    rejects(
+        RelationshipEntry,
+        ("confidence",),
+        "must be finite",
+        predicate="fed_by",
+        target=ID_A,
+        confidence=float("nan"),
+    )
 
 
 @pytest.mark.parametrize(
-    "centroid", [(200.0, 10.0), (float("nan"), 10.0), (10.0, 91.0)]
+    ("bad", "msg"),
+    [(True, "not a bool or str"), ("4", "not a bool or str"), (float("inf"), "finite")],
 )
-def test_centroid_rejected(centroid):
-    rejects(SpatialBlock, centroid=centroid)
+def test_confidence_value_strict(bad, msg):
+    rejects(Confidence, ("value",), msg, value=bad, scale="s")
 
 
-def test_bbox_min_greater_than_max():
-    rejects(SpatialBlock, bbox=(88.0, 27.0, 87.0, 28.0))
-    rejects(SpatialBlock, bbox=(86.0, 29.0, 87.0, 28.0))
+@pytest.mark.parametrize(
+    ("centroid", "msg"),
+    [
+        ((200.0, 10.0), "longitude"),
+        ((10.0, 91.0), "latitude"),
+    ],
+)
+def test_centroid_out_of_range(centroid, msg):
+    rejects(SpatialBlock, (), msg, centroid=centroid)
+
+
+def test_centroid_nan():
+    rejects(
+        SpatialBlock, ("centroid", 0), "must be finite", centroid=(float("nan"), 10.0)
+    )
+
+
+@pytest.mark.parametrize("bbox", [(86.0, 29.0, 87.0, 28.0)])
+def test_bbox_min_lat_greater_than_max_lat(bbox):
+    rejects(SpatialBlock, (), "min_lat <= max_lat", bbox=bbox)
+
+
+@pytest.mark.parametrize(
+    ("bbox", "msg"),
+    [
+        ((-181.0, 27.0, 87.0, 28.0), "longitude"),
+        ((86.0, 27.0, 181.0, 28.0), "longitude"),
+        ((86.0, -91.0, 87.0, 28.0), "latitude"),
+        ((86.0, 27.0, 87.0, 91.0), "latitude"),
+    ],
+)
+def test_bbox_out_of_range(bbox, msg):
+    rejects(SpatialBlock, (), msg, bbox=bbox)
 
 
 def test_crs_none_with_centroid():
-    rejects(SpatialBlock, centroid=(86.9, 27.9), crs=None)
+    rejects(SpatialBlock, ("crs",), "string_type", centroid=(86.9, 27.9), crs=None)
+
+
+def test_crs_empty():
+    rejects(SpatialBlock, ("crs",), "string_too_short", crs="")
 
 
 def test_geometry_requires_wgs84():
     rejects(
         SpatialBlock,
+        (),
+        "requires crs EPSG:4326",
         geometry={"type": "Point", "coordinates": [500000, 3090000]},
         crs="EPSG:32645",
     )
 
 
 def test_geometry_type_closed():
-    rejects(SpatialBlock, geometry={"type": "Circle"})
-    rejects(SpatialBlock, geometry={"coordinates": []})
+    rejects(SpatialBlock, (), "geometry.type", geometry={"type": "Circle"})
+    rejects(SpatialBlock, (), "geometry.type", geometry={"coordinates": []})
 
 
 def test_relationship_target_not_cric_id():
-    rejects(RelationshipEntry, predicate="fed_by", target="CRIC-LAKE-001")
+    rejects(
+        RelationshipEntry,
+        ("target",),
+        "CRIC",
+        predicate="fed_by",
+        target="CRIC-LAKE-001",
+    )
 
 
 def test_relationship_source_node_not_cric_id():
-    rejects(RelationshipEntry, predicate="fed_by", target=ID_A, source_nodes=["x"])
+    rejects(
+        RelationshipEntry,
+        ("source_nodes", 0),
+        "colon-separated",
+        predicate="fed_by",
+        target=ID_A,
+        source_nodes=["x"],
+    )
 
 
 def test_relationship_valid_from_key_rejected():
     rejects(
         RelationshipEntry,
+        ("valid_time", "valid_from"),
+        EXTRA,
         predicate="fed_by",
         target=ID_A,
         valid_time={"valid_from": "2002-08-14"},
@@ -210,12 +304,23 @@ def test_relationship_valid_from_key_rejected():
 
 
 def test_relationship_evidence_rejected():
-    rejects(RelationshipEntry, predicate="fed_by", target=ID_A, evidence=[ID_B])
+    rejects(
+        RelationshipEntry,
+        ("evidence",),
+        EXTRA,
+        predicate="fed_by",
+        target=ID_A,
+        evidence=[ID_B],
+    )
 
 
 def test_uppercase_sha_rejected():
-    rejects(ProvenancePointer, content_sha256="A" * 64)
-    rejects(ProvenancePointer, content_sha256="a" * 63)
+    rejects(
+        ProvenancePointer, ("content_sha256",), "lowercase hex", content_sha256="A" * 64
+    )
+    rejects(
+        ProvenancePointer, ("content_sha256",), "lowercase hex", content_sha256="a" * 63
+    )
 
 
 @pytest.mark.parametrize(
@@ -230,37 +335,64 @@ def test_uppercase_sha_rejected():
     ],
 )
 def test_provenance_pointer_rejects_ad7_key(key):
-    rejects(ProvenancePointer, **{key: []})
+    rejects(ProvenancePointer, (key,), EXTRA, **{key: []})
 
 
 def test_provenance_pointer_bad_id():
-    rejects(ProvenancePointer, record_ids=["nope"])
+    rejects(
+        ProvenancePointer, ("record_ids", 0), "colon-separated", record_ids=["nope"]
+    )
 
 
 def test_epistemic_rejects_confidence_method_key():
-    rejects(EpistemicBlock, status="observed", confidence_method="x")
+    rejects(
+        EpistemicBlock,
+        ("confidence_method",),
+        EXTRA,
+        status="observed",
+        confidence_method="x",
+    )
 
 
 def test_epistemic_rejects_bare_float_confidence():
-    rejects(EpistemicBlock, status="observed", confidence=0.8)
+    rejects(
+        EpistemicBlock, ("confidence",), "model_type", status="observed", confidence=0.8
+    )
 
 
 def test_confidence_requires_scale():
-    rejects(Confidence, value=0.8)
-    rejects(Confidence, value=0.8, scale="")
+    rejects(Confidence, ("scale",), "missing", value=0.8)
+
+
+def test_confidence_scale_non_empty():
+    rejects(Confidence, ("scale",), "string_too_short", value=0.8, scale="")
 
 
 def test_verified_at_without_zone():
-    rejects(Verification, verified_at="2024-10-01T00:00:00")
+    rejects(
+        Verification,
+        ("verified_at",),
+        "requires a zoned timestamp",
+        verified_at="2024-10-01T00:00:00",
+    )
 
 
 def test_knowledge_state_block_extra_key():
-    rejects(KnowledgeStateBlock, status="accepted", origin="human", knowlege_state="x")
+    rejects(
+        KnowledgeStateBlock,
+        ("knowlege_state",),
+        EXTRA,
+        status="accepted",
+        origin="human",
+        knowlege_state="x",
+    )
 
 
 def test_knowledge_state_block_rejects_accepted_at():
     rejects(
         KnowledgeStateBlock,
+        ("accepted_at",),
+        EXTRA,
         status="accepted",
         origin="human",
         accepted_at="2024-10-01T00:00Z",
@@ -269,5 +401,5 @@ def test_knowledge_state_block_rejects_accepted_at():
 
 def test_blocks_are_frozen():
     b = EpistemicBlock(status="unknown")
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="frozen_instance"):
         b.status = EpistemicStatus.OBSERVED  # type: ignore[misc]

@@ -8,8 +8,8 @@ silently dropped.
 Rules enforced here:
 
 - Numbers are finite floats; ``bool`` and ``str`` are never coerced (ADR-0019).
-- Negative-case wording is closed: ``false``/``absent`` are not statuses
-  (ADR-0012).
+- Negative-case wording is closed: ``false``/``absent`` are not statuses, and
+  unknown is not negative (registry §6, Constitutional Rule 6).
 - A spatial block always carries a CRS; GeoJSON geometry requires WGS84 and
   WGS84 coordinates are range-checked (ADR-0015).
 - ``verified_at`` is a verbatim zoned-timestamp string (ADR-0021).
@@ -17,9 +17,8 @@ Rules enforced here:
   agent-run and review detail lives on the ProvenanceRecord (ADR-0019
   Decision 7).
 
-See ``decisions/0019-freeze-point-2-cricobject.md``,
-``decisions/0012-negative-case-and-unknown-values.md``,
-``decisions/0015-spatial-crs.md`` and
+See ``decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md``,
+``decisions/0015-spatial-closure-geometry-encoding-and-crs.md`` and
 ``decisions/0021-freeze-point-3-event-time-uncertainty.md``.
 """
 
@@ -95,7 +94,7 @@ class EpistemicStatus(StrEnum):
 
 
 class NegativeCaseValue(StrEnum):
-    """Registry §6 negative-case values; unknown is never a negative (ADR-0012)."""
+    """Registry §6 negative-case values; unknown is never a negative (registry §6)."""
 
     CONFIRMED_NEGATIVE = "confirmed_negative"
     PROBABLE_NEGATIVE = "probable_negative"
@@ -191,10 +190,9 @@ class SpatialBlock(_Block):
                 )
             if self.crs != _WGS84:
                 raise ValueError(f"inline GeoJSON geometry requires crs {_WGS84}")
-        if self.bbox is not None:
-            min_lon, min_lat, max_lon, max_lat = self.bbox
-            if min_lon > max_lon or min_lat > max_lat:
-                raise ValueError("`bbox` must satisfy min <= max on both axes")
+        # min_lon > max_lon is a box crossing the antimeridian (RFC 7946 §5).
+        if self.bbox is not None and self.bbox[1] > self.bbox[3]:
+            raise ValueError("`bbox` must satisfy min_lat <= max_lat")
         if self.crs == _WGS84:
             if self.centroid is not None:
                 self._check_lon_lat(*self.centroid)
