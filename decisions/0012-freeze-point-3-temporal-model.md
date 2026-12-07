@@ -2,7 +2,7 @@
 
 - **Status:** Accepted — **Architecture Freeze Point 3** of 8 (ratified 2026-09-05
   together with Freeze Points 5 and 4; reversal requires explicit migration, not
-  routine amendment; shape amended by ADR-0021, on its ratification)
+  routine amendment; shape amended by ADR-0021, ratified 2026-12-07)
 - **Approver:** Ashley
 - **Ruled by:** Engineering Coordinator, channel event
   `48159f91b0d06139169c8d7138b095f16709f2e9e58af409280ce186f675bbd3`, 2026-09-05T10:33:53Z

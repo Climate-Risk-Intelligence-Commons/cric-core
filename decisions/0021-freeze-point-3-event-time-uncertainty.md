@@ -1,8 +1,7 @@
 # ADR-0021: Freeze Point 3 — partial-date instants and per-endpoint uncertainty for event and observation time
 
-- **Status:** Proposed — Architecture Freeze Point 3 candidate
-- **Approver:** Ashley Derrick (Core Maintainer). AD9–AD14 decided 2026-12-07; this
-  ADR is not yet signed.
+- **Status:** Accepted — **Architecture Freeze Point 3** amendment (ratified 2026-12-07 by Ashley Derrick, Core Maintainer). Reversal or change requires a migration ADR with Core Maintainer sign-off.
+- **Approver:** Ashley Derrick (Core Maintainer). AD9–AD14 decided 2026-12-07; signed 2026-12-07.
 - **Date:** 2026-12-07
 - **Freeze Point?** Yes. Amends Freeze Point 3's shape (ADR-0012) and registry §7.
   Once accepted, reversal requires a migration ADR with Core Maintainer sign-off.
