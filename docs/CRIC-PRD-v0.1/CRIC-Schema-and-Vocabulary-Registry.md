@@ -81,6 +81,8 @@ Canonical core types include:
 - QualityAssessment
 - UncertaintyAssessment
 
+`ProvenanceRecord` is a canonical core type but not a `CRICObject` descendant: it is a standalone lineage node (`decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`).
+
 ### Asset Resolution
 
 Use **`DataAsset`** as the canonical ontology type. `Asset` may remain a generic prose term but SHOULD NOT be used as a competing schema type.

@@ -49,12 +49,12 @@ The Markdown body provides:
 
 # Universal Frontmatter
 
-Reference base structure:
+Reference base structure. Universal Frontmatter is the OKF file serialisation of a `CRICObject` (see `Core-Ontology-Specification.md`): the `CRICObject` fields plus the file-format field `okf_version`. `spatial` and `epistemic` are optional blocks. A `ProvenanceRecord` is not a `CRICObject`; its OKF file carries the record's own fields (`Evidence-Provenance-and-Trust.md`) plus `okf_version`. Ruled in `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`.
 
 ```yaml
 ---
 okf_version: "0.1"
-cric_schema_version: "0.1"
+schema_version: "0.1"
 ontology_version: "0.1"
 
 id: "CRIC:knowledge:observation:..."
@@ -67,9 +67,10 @@ aliases: []
 knowledge_state:
   status: candidate
   origin: deterministic_pipeline
-  accepted_at:
-  rejected_at:
-  superseded_at:
+  verification:
+    method:
+    verified_by:
+    verified_at:
 
 temporal:
   event_time:
@@ -88,32 +89,29 @@ temporal:
     updated_at:
     superseded_at:
 
-spatial:
+spatial:  # optional block; every key optional
   geometry:
   geometry_ref:
   centroid:
   bbox:
-  crs:
+  crs: "EPSG:4326"
   elevation_m:
   administrative_units: []
   basin_ids: []
 
-epistemic:
+epistemic:  # optional block; no default: an absent epistemic block is not `unknown`
   status: observed
   confidence:
-  confidence_method:
+    value:
+    scale:
+    method:
   uncertainty:
   completeness:
 
 provenance:
+  record_ids: ["CRIC:knowledge:provenance_record:..."]
   source_nodes: []
-  source_uris: []
   parent_nodes: []
-  transformations: []
-  software:
-  software_version:
-  agent_run_id:
-  human_review_ids: []
   content_sha256:
 
 licensing:

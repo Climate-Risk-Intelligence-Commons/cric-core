@@ -1,19 +1,7 @@
 # ADR-0015: Spatial Closure — Geometry Encoding, Canonical CRS, Per-Asset Override (D14, WP-37)
 
-- **Status:** Ruled by the Engineering Coordinator under Ashley's blanket approval — **not
-  signed by Ashley**, and not to be read as his content. Not a Freeze Point, reversible on one
-  word from Ashley. **WP-37 already discharged the independent verification this ruling rests
-  on — not a forward obligation on some future package.** Per this ADR's own two-phase framing,
-  37b derived a CRS position independently before comparing it against the Coordinator's first
-  ruling, partially agreed (*a* global geographic CRS, not WGS84 specifically — the corpus names
-  none), and found the first ruling's justification wrong; the corrected two-format
-  justification and the geodesic-reprojection requirement below are that redo's own substantive
-  product, not a restatement of the Coordinator's first pass.
-- **Approver:** Engineering Coordinator, ruling made under Ashley's 2026-09-05 blanket
-  ("Please consider all my signatures and all of the decisions as done. Go ahead") — that
-  blanket named no CRS and no geometry closure, so there was nothing in it to ratify on this
-  subject; this ADR's content is the Coordinator's own, exercised under the blanket's general
-  cover, per the same reasoning recorded in `docs/OPEN_QUESTIONS.md` D14.
+- **Status:** Accepted — signed by Ashley Derrick (Core Maintainer), 2026-12-06; not a Freeze Point
+- **Approver:** Ashley Derrick (Core Maintainer), 2026-12-06 (previously ruled under blanket approval)
 - **Date:** 2026-09-05
 - **Evidence:** see Ratification chain below — every step cites its channel event id.
 
@@ -116,6 +104,9 @@ that shape either.
    — not signed by him, and not his content; the blanket cleared the backlog but named nothing
    on this subject for it to ratify. One word from Ashley reverses this ruling in whole or in
    part.
+   [Historical: the "not signed" and "one word reverses" wording above predates, and is
+   superseded by, the dated signature below.]
+   2026-12-06: signed by Ashley Derrick (Core Maintainer) — see Status; reversal now requires a superseding ADR.
 2. **Supersedes the CRS justification first recorded in `docs/OPEN_QUESTIONS.md` D14** — that
    row is updated to point here rather than repeating the corrected reasoning a second time.
 3. **The Wave 2 spatial package (build-order item 4) must verify this ruling against the corpus

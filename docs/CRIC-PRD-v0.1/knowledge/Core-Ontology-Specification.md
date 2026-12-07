@@ -75,7 +75,7 @@ CRICObject
 │   ├── Source
 │   ├── Dataset
 │   ├── DatasetVersion
-│   ├── Asset
+│   ├── DataAsset
 │   └── Licence
 ├── ComputationalObject
 │   ├── Workflow
@@ -93,16 +93,17 @@ CRICObject
 │   ├── OntologyProposal
 │   └── MigrationRecord
 └── QualityObject
-    ├── ProvenanceRecord
     ├── QualityAssessment
     └── UncertaintyAssessment
 ```
+
+`ProvenanceRecord` is not in this hierarchy. It is a standalone lineage node, not a `CRICObject`: it does not inherit the `CRICObject` fields, and its shape is ruled by Freeze Point 4 (`decisions/0011-freeze-point-4-provenance-model.md`). See `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`.
 
 ---
 
 # `CRICObject`
 
-Every canonical CRIC object inherits:
+Every `CRICObject` inherits:
 
 - `id`;
 - `type`;
@@ -117,6 +118,13 @@ Every canonical CRIC object inherits:
 - `licensing`;
 - `relationships`;
 - `tags`.
+
+It may also carry two optional blocks:
+
+- `spatial`;
+- `epistemic`.
+
+`provenance` is the object's embedded lineage: `record_ids`, `source_nodes`, `parent_nodes` and `content_sha256`. Every `CRICObject` except one whose `type` is `Source` must name at least one parent: `parent_nodes` is non-empty, or `record_ids` is non-empty (a record for a non-`Source` object always names `parents`). `source_nodes` records the evidence consulted and never suffices alone. A standalone `ProvenanceRecord` is required when the provenance meets the field-versus-node conditions in "Fields and Nodes Serve Different Purposes" above (Freeze Point 4, `decisions/0011-freeze-point-4-provenance-model.md`). Every id in `record_ids` must name an existing `ProvenanceRecord` whose `object_id` is this object's `id`. The embedded fields record only plain "derived from these nodes" lineage: as soon as there is any transformation, software or software version, agent run or review to record, the object must have a standalone `ProvenanceRecord`, which carries those fields. These rules check that a parent is named, not that it is the actual parent: every non-`Source` object is derived and must name its actual parents, in `parent_nodes` or as the `parents` of its `ProvenanceRecord` (`Evidence-Provenance-and-Trust.md`, Parentage). A `Source` may carry no lineage: it is the only place lineage starts. The shape of each block is ruled in `decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md`; the OKF file form is the Universal Frontmatter in `OKF-Knowledge-Graph-Specification.md`.
 
 ---
 
@@ -369,7 +377,7 @@ Records how canonical knowledge was migrated between schema or ontology versions
 
 ## `ProvenanceRecord`
 
-Captures lineage.
+Captures lineage. Listed here for reference only: it is a standalone lineage node, not a `CRICObject` and not a `QualityObject` (see Root Types).
 
 ## `QualityAssessment`
 
