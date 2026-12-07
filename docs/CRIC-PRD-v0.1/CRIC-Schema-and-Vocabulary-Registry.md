@@ -167,6 +167,9 @@ temporal:
     start:
     end:
     precision:
+    uncertainty:
+      earliest:
+      latest:
   observation_time:
     start:
     end:
@@ -181,6 +184,8 @@ temporal:
 ```
 
 CRIC describes this as **multi-temporal**, with tri-temporal truth at its core: event/world time, valid time, and system/knowledge time, while observation/acquisition time remains explicitly represented.
+
+`event_time.uncertainty` is the earliest and latest possible time of the event. Each bound is a timezone-aware datetime; at least one is given, and `earliest` is not later than `latest`. It may be given without `start` or `end` and is not required to contain them. `precision` remains free text until its vocabulary is ruled (`decisions/0021-freeze-point-3-event-time-uncertainty.md`).
 
 ## 8. Canonical Relationship Predicates
 
