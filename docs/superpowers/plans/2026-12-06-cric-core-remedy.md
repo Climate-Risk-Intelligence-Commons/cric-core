@@ -393,67 +393,197 @@ Expected: FAIL with `ImportError: CORE_NAMESPACES`.
 
 ### Task 8: `cric_core.temporal`
 
+Implements ADR-0021 (`decisions/0021-freeze-point-3-event-time-uncertainty.md`) and
+the registry §7 rules it quotes. Where this task and the ADR differ, the ADR governs.
+
 **Files:**
 - Create: `src/cric_core/temporal/__init__.py`
 - Test: `tests/temporal/test_temporal.py`
 
-**Interfaces:** Produces (all frozen, `extra="forbid"`, every datetime is a
-Pydantic `AwareDatetime`):
-- `EventTimeUncertainty(earliest: AwareDatetime, latest: AwareDatetime)`
-- `EventTime(start: AwareDatetime | None = None, end: AwareDatetime | None = None, precision: str | None = None, uncertainty: EventTimeUncertainty | None = None)`
-- `ObservationTime(start=None, end=None, acquisition_time: AwareDatetime | None = None)`
-- `ValidTime(valid_from: AwareDatetime | None = Field(None, alias="from"), to: AwareDatetime | None = None)`
+**Interfaces:** Produces (all models frozen, `extra="forbid"`):
+- `PartialTime = Annotated[str, AfterValidator(_check_partial_time)]`: accepts exactly
+  the five §7 forms (year, year-month, date, local timestamp, zoned timestamp) under the
+  BI/BO grammar. The validated value is the original string, unchanged (no parsing into
+  `datetime`, no normalisation).
+- `UncertaintyPart(earliest: PartialTime | None = None, latest: PartialTime | None = None, earliest_exclusive: bool = False, latest_exclusive: bool = False)`
+  - a `null` flag is read as `False`.
+- `Uncertainty(start: UncertaintyPart | None = None, end: UncertaintyPart | None = None)`
+- `EventTime(start: PartialTime | None = None, end: PartialTime | None = None, precision: str | None = None, uncertainty: Uncertainty | None = None)`
+- `ObservationTime(start: PartialTime | None = None, end: PartialTime | None = None, acquisition_time: PartialTime | None = None, uncertainty: Uncertainty | None = None)`
+- `ValidTime(valid_from: PartialTime | None = Field(None, alias="from"), to: PartialTime | None = None)`
   - `populate_by_name=True`; callers dump with `by_alias=True`.
-- `SystemTime(created_at=None, updated_at=None, superseded_at=None)`
+- `SystemTime(created_at: AwareDatetime | None = None, updated_at: AwareDatetime | None = None, superseded_at: AwareDatetime | None = None)` (BE)
 - `Temporal(event_time: EventTime | None = None, observation_time: ObservationTime | None = None, valid_time: ValidTime | None = None, system_time: SystemTime | None = None)`
+
+**Validators:**
+1. **Grammar (BI, BO):** in `PartialTime`, as described above.
+2. **Closure (BD):**
+   - `extra="forbid"` everywhere;
+   - an `UncertaintyPart` has at least one bound;
+   - a flag set to `True` without its bound is rejected;
+   - an `Uncertainty` has at least one part.
+3. **Ordering (BF, BH, BP, BR, BS):** one helper, `_conflict(lower, upper) -> bool`. It
+   is `True` when no instant can satisfy both constraints.
+   - Each constraint is a `PartialTime` plus a side and an exclusive flag.
+   - A lower constraint admits instants at or after the value's first instant. If it is
+     exclusive, it admits only instants after the value's whole period, or after its
+     one instant.
+   - An upper constraint is the mirror image.
+   - A year, year-month, date or minute-precision timestamp covers its whole period.
+   - Two zoneless values compare directly in the local frame. A zoneless value compared
+     with a zoned one is widened: its first instant is read at UTC+14 and its last at
+     UTC−12.
+
+   For each endpoint, the lower constraints are the nominal value and `earliest`, and
+   the upper constraints are the nominal value and `latest`. Within each of
+   `event_time`, `observation_time` and `valid_time`, reject if `_conflict` holds for:
+   - any lower/upper pair of the same endpoint (BP, BS);
+   - any lower constraint of `start` against any upper constraint of `end` (BF, BR).
+
+   For `valid_time`, `from` is the start and `to` is the end; it has no bounds. The
+   dimensions are not checked against each other. These are
+   `model_validator(mode="after")` checks.
 
 - [ ] **Step 1: Write the failing tests**
 
+One named test per ADR-0021 negative-test row.
+
 ```python
-UTC = timezone.utc
-t1, t2 = datetime(2024, 10, 1, tzinfo=UTC), datetime(2024, 10, 2, tzinfo=UTC)
+def ok(raw):
+    return Temporal.model_validate(raw)
 
-def test_full_block_round_trips_with_from_alias():
-    raw = {"event_time": {"start": t1, "end": t2, "uncertainty": {"earliest": t1, "latest": t2}},
-           "observation_time": {"acquisition_time": t1},
-           "valid_time": {"from": t1, "to": t2},
-           "system_time": {"created_at": t1}}
-    t = Temporal.model_validate(raw)
-    assert Temporal.model_validate(t.model_dump(by_alias=True, exclude_none=True)) == t
-    assert "from" in t.model_dump(by_alias=True, exclude_none=True)["valid_time"]
+def bad(raw):
+    with pytest.raises(ValidationError):
+        Temporal.model_validate(raw)
 
-@pytest.mark.parametrize("block,bad", [
-    ("event_time", {"start": t2, "end": t1}),
-    ("observation_time", {"start": t2, "end": t1}),
-    ("valid_time", {"from": t2, "to": t1}),
-    ("event_time", {"uncertainty": {"earliest": t2, "latest": t1}}),
-    ("system_time", {"created_at": t2, "updated_at": t1}),
+def test_year_only_event_is_kept_verbatim():
+    assert ok({"event_time": {"start": "1994"}}).event_time.start == "1994"
+
+def test_month_only_observation_is_kept_verbatim():
+    assert ok({"observation_time": {"start": "2002-08"}}).observation_time.start == "2002-08"
+
+def test_date_only_valid_time_is_kept_verbatim_with_from_alias():
+    t = ok({"valid_time": {"from": "2002-08-14", "to": "2002-08-14"}})
+    assert t.model_dump(by_alias=True, exclude_none=True)["valid_time"] == {"from": "2002-08-14", "to": "2002-08-14"}
+
+def test_local_time_is_kept_verbatim():
+    assert ok({"event_time": {"start": "1994-08-03T10:30:00"}}).event_time.start == "1994-08-03T10:30:00"
+
+def test_acquisition_known_between_two_dates_is_separate_from_event_time():
+    t = ok({"event_time": {"start": "2002-08-09"},
+            "observation_time": {"uncertainty": {"start": {"earliest": "2002-08-10", "latest": "2002-08-14"}}}})
+    assert t.event_time.start == "2002-08-09"
+    assert t.observation_time.uncertainty.start.earliest == "2002-08-10"
+
+def test_rainfall_with_uncertain_onset_and_end_is_lossless():
+    u = {"start": {"earliest": "2024-07-01T10:00:00+05:45", "latest": "2024-07-01T11:00:00+05:45"},
+         "end": {"earliest": "2024-07-01T14:00:00+05:45", "latest": "2024-07-01T15:00:00+05:45"}}
+    t = ok({"event_time": {"uncertainty": u}})
+    assert t.model_dump(exclude_defaults=True)["event_time"]["uncertainty"] == u
+
+@pytest.mark.parametrize("u", [
+    {"start": {"earliest": "1994-07", "latest": "1994-08"}},           # onset only
+    {"end": {"earliest": "2024-07-01T14:00:00+05:45"}},               # end only
+    {"start": {"latest": "1994-08-03", "latest_exclusive": True}},     # before
+    {"start": {"earliest": "1994-08-03", "earliest_exclusive": True}}, # after
+    {"start": {"earliest": "1994-08-03", "latest": "1994-08-03"}},     # equality, date
+    {"start": {"earliest": "1994-08-03T10:30Z", "latest": "1994-08-03T10:30Z"}},  # equality, timestamp
+    {"start": {"earliest": "1994-08-03", "earliest_exclusive": True,
+               "latest": "1994-08-05", "latest_exclusive": True}},     # 4 August remains
 ])
-def test_reversed_intervals_are_rejected(block, bad):
-    with pytest.raises(ValidationError):
-        Temporal.model_validate({block: bad})
+def test_valid_uncertainty(u):
+    ok({"event_time": {"uncertainty": u}})
 
-@pytest.mark.parametrize("block,bad", [
-    ("valid_time", {"open_ended": True}),            # ADR-0016 exclusion 1
-    ("observation_time", {"precision": "day"}),      # ADR-0016 exclusion 2
+@pytest.mark.parametrize("u", [
+    {"start": {"earliest": "1994-08-03", "latest": "1994-08-03", "latest_exclusive": True}},
+    {"start": {"earliest": "1994-08-03", "latest": "1994-08-03", "earliest_exclusive": True}},
+    {"start": {"earliest": "1994-08-03T10:30:00Z", "latest": "1994-08-03T10:30:00Z", "latest_exclusive": True}},
+    {"start": {"earliest": "1994-08-03", "earliest_exclusive": True,
+               "latest": "1994-08-04", "latest_exclusive": True}},
 ])
-def test_adr_0016_excluded_fields_are_rejected(block, bad):
-    with pytest.raises(ValidationError):
-        Temporal.model_validate({block: bad})
+def test_empty_part_is_rejected(u):  # BP
+    bad({"event_time": {"uncertainty": u}})
 
-def test_naive_datetime_is_rejected():  # Review Focus 2
-    with pytest.raises(ValidationError):
-        Temporal.model_validate({"event_time": {"start": datetime(2024, 10, 1)}})
+def test_strict_and_inclusive_bounds_are_distinct_and_null_flag_is_false():
+    a = ok({"event_time": {"uncertainty": {"start": {"latest": "1994-08-03"}}}})
+    b = ok({"event_time": {"uncertainty": {"start": {"latest": "1994-08-03", "latest_exclusive": True}}}})
+    c = ok({"event_time": {"uncertainty": {"start": {"latest": "1994-08-03", "latest_exclusive": None}}}})
+    assert a != b and a == c
+
+def test_orphan_exclusive_flag_is_rejected():  # BD
+    bad({"event_time": {"uncertainty": {"start": {"latest": "1994-08-03", "earliest_exclusive": True}}}})
+
+@pytest.mark.parametrize("block,raw,valid", [
+    ("event_time", {"start": "1994-08-03", "end": "1994-08-04"}, True),            # adjacent
+    ("event_time", {"start": "1994-08-04", "end": "1994-08-03"}, False),
+    ("event_time", {"start": "1994-08-03T23:59:59", "end": "1994-08-03"}, True),   # mixed zoneless
+    ("event_time", {"start": "1994-08-04T00:00:00", "end": "1994-08-03"}, False),
+    ("event_time", {"start": "1994-08-03", "end": "1994-08-02T10:00:00Z"}, True),  # offset extremes
+    ("event_time", {"start": "1994-08-03", "end": "1994-08-02T09:59:59Z"}, False),
+    ("event_time", {"start": "1994-08-04T11:59:59Z", "end": "1994-08-03"}, True),
+    ("event_time", {"start": "1994-08-04T12:00:00Z", "end": "1994-08-03"}, False),
+    ("observation_time", {"start": "1994-08-04", "end": "1994-08-03"}, False),
+    ("valid_time", {"from": "1994-08-04", "to": "1994-08-03"}, False),
+])
+def test_ordering(block, raw, valid):  # BF, BH
+    (ok if valid else bad)({block: raw})
+
+@pytest.mark.parametrize("et,valid", [
+    ({"uncertainty": {"start": {"earliest": "2024-08-10"}, "end": {"latest": "2024-08-05"}}}, False),
+    ({"uncertainty": {"start": {"earliest": "2024-08-01", "latest": "2024-08-06"}, "end": {"latest": "2024-08-05"}}}, True),
+])
+def test_joint_endpoints(et, valid):  # BR
+    (ok if valid else bad)({"event_time": et})
+
+@pytest.mark.parametrize("et,valid", [
+    ({"start": "1994-08-10", "uncertainty": {"start": {"latest": "1994-08-03"}}}, False),
+    ({"start": "1994-08", "uncertainty": {"start": {"earliest": "1994-08-15"}}}, True),
+])
+def test_nominal_overlaps_its_bounds(et, valid):  # BS
+    (ok if valid else bad)({"event_time": et})
+
+@pytest.mark.parametrize("v", ["1994-08-03T10:30", "1994-08-03T10:30Z"])
+def test_seconds_are_optional(v):  # BO
+    assert ok({"event_time": {"start": v}}).event_time.start == v
+
+@pytest.mark.parametrize("v", [
+    "1994-8", "1994-08-3", "1995-02-29", "1994-08-03T24:00:00Z",
+    "1994-08-03T10:30:00+15:00", "1994-08-03 10:30:00", "1994-08-03T10:30.5",
+    "1994-08-03T10:30-00:00", "0000", " 1994",
+])
+def test_grammar_rejections(v):  # BI, BO
+    bad({"event_time": {"start": v}})
+
+def test_system_time_must_be_zoned():  # BE
+    bad({"system_time": {"created_at": "1994-08-03T10:30:00"}})
+
+@pytest.mark.parametrize("u", [{}, {"start": {}}, {"start": {"earliest": None}},
+                               {"start": {"earliest": "1994", "note": "x"}}])
+def test_uncertainty_closure(u):  # BD
+    bad({"event_time": {"uncertainty": u}})
+
+def test_omission_asserts_nothing():  # TEO :123, BM
+    ok({"event_time": {"uncertainty": None}})
+    assert ok({"valid_time": {"from": "2002-08-14"}}).valid_time.to is None
+
+@pytest.mark.parametrize("block,raw", [
+    ("valid_time", {"open_ended": True}),        # ADR-0016 exclusion 1
+    ("observation_time", {"precision": "day"}),  # ADR-0016 exclusion 2
+])
+def test_adr_0016_excluded_fields_are_rejected(block, raw):
+    bad({block: raw})
 
 def test_precision_is_an_unvalidated_string_pending_d33():
-    assert Temporal.model_validate({"event_time": {"precision": "season"}}).event_time.precision == "season"
+    assert ok({"event_time": {"precision": "season"}}).event_time.precision == "season"
 ```
 
+The conflicting-dates row (two Claims) is not a Task 8 test. `Claim` has no subtype
+contract yet (ADR-0021, controller ruling BL), so that row stays an illustrative ADR
+example.
+
 - [ ] **Step 2: Run them and see them fail** (`ModuleNotFoundError: cric_core.temporal`)
-- [ ] **Step 3: Implement the six models**
-  - Interval checks are `model_validator(mode="after")` and apply only when both
-    ends are set.
-  - The docstring links ADR-0012, ADR-0016 and ADR-0021.
+- [ ] **Step 3: Implement the models and validators above**
+  - The module docstring links ADR-0012, ADR-0016 and ADR-0021.
 - [ ] **Step 4: Run the tests; they pass. Then run the full suite, ruff, mypy, and regenerate the README.**
 - [ ] **Step 5: Commit, push, `gh pr create` (PR 4 = Tasks 7 and 8), and wait**
 

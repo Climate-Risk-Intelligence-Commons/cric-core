@@ -182,6 +182,17 @@ temporal:
     start:
     end:
     acquisition_time:
+    uncertainty:
+      start:
+        earliest:
+        latest:
+        earliest_exclusive: false
+        latest_exclusive: false
+      end:
+        earliest:
+        latest:
+        earliest_exclusive: false
+        latest_exclusive: false
   valid_time:
     from:
     to:
@@ -204,12 +215,16 @@ Rules for this block (`decisions/0021-freeze-point-3-event-time-uncertainty.md`)
 - **Grammar.** `hh` is 00–23, `mm` 00–59 and `ss` 00–59: no leap second and no `24:00`. Seconds are optional; a fraction `.f` is 1–9 digits and requires seconds. `T` and `Z` are uppercase. An offset lies within −12:00 to +14:00, and `-00:00` is rejected. There is no surrounding whitespace and no space separator. Examples of rejected values: `"1994-8"`, `"1994-08-3"`, `"1995-02-29"`, `"1994-08-03T24:00:00Z"`, `"1994-08-03T10:30:00+15:00"`, `"1994-08-03 10:30:00"`, `"1994-08-03T10:30.5"`.
 - **No normalisation.** A value is stored as written: no zone, time of day or precision is added or removed. The first four forms carry no zone. `system_time` values are always zoned timestamps, because software writes them.
 - **Periods.** A year, year-month or date stands for every instant in its period, and so does a timestamp without seconds, for its minute. A timestamp with seconds stands for one instant.
-- **Order.** `start` ≤ `end`, `from` ≤ `to` and, within each `uncertainty` part, `earliest` ≤ `latest`. A pair is rejected only when every instant the first value can stand for is later than every instant the second can stand for. Two zoneless values share the object's local frame and are compared directly. When a zoneless value is compared with a zoned timestamp, the zoneless value's instants run from its local start read at UTC+14 to its local end read at UTC−12. Within an `uncertainty` part, an exclusive bound first removes its whole period (or its one instant), and the part is rejected when no instant then remains between its bounds. For example, `{earliest: "1994-08-03", latest: "1994-08-03", latest_exclusive: true}` and `{earliest: "1994-08-03", earliest_exclusive: true, latest: "1994-08-04", latest_exclusive: true}` are rejected.
+- **Order.** Checks reject only what definitely cannot hold. Two zoneless values share the object's local frame and are compared directly. When a zoneless value meets a zoned timestamp, the zoneless value's instants run from its local start read at UTC+14 to its local end read at UTC−12. An endpoint's *admissible* instants are those in its nominal value's period (if given) that also lie within its `uncertainty` part (if given); an exclusive bound first removes its whole period, or its one instant. Within each of `event_time`, `observation_time` and `valid_time`:
+  - an endpoint with no admissible instant is rejected: a part whose bounds leave no instant, or a nominal value whose period does not overlap its part's interval;
+  - the dimension is rejected when every admissible start instant is later than every admissible end instant (for `valid_time`, `from` and `to`).
+
+  So `start: "1994-08-04", end: "1994-08-03"` is rejected, and so are `{earliest: "1994-08-03", latest: "1994-08-03", latest_exclusive: true}`, `start: "1994-08-10"` with `uncertainty.start.latest: "1994-08-03"`, and `uncertainty.start.earliest: "2024-08-10"` with `uncertainty.end.latest: "2024-08-05"`. `start: "1994-08"` with `uncertainty.start.earliest: "1994-08-15"` is accepted. The dimensions are not checked against each other.
 - **Omission.** An omitted instant asserts nothing. An omitted `valid_time.from` or `to` means that endpoint is unknown, not that validity is unbounded.
-- **`uncertainty`** exists on `event_time` only. Its keys are exactly `start` and `end`. Each part bounds that endpoint of the event, and its keys are exactly `earliest`, `latest`, `earliest_exclusive` and `latest_exclusive`. The two flags are booleans that default to false. A null value is the same as an omitted one. A part that is present has at least one bound; an empty part or an empty `uncertainty` is rejected. An instantaneous event uses `start` only. `uncertainty` may be given without `event_time.start` or `end`, and is not required to contain them.
+- **`uncertainty`** has the same shape on `event_time` and `observation_time`, and exists on no other dimension. Its keys are exactly `start` and `end`. Each part bounds that endpoint (`start` or `end`) of its dimension, and its keys are exactly `earliest`, `latest`, `earliest_exclusive` and `latest_exclusive`. The two flags are booleans that default to false; a flag set to true without its bound is rejected. A null value is the same as an omitted one. A part that is present has at least one bound; an empty part or an empty `uncertainty` is rejected. An instantaneous event, or a single acquisition instant, uses `start` only. `uncertainty` may be given without a nominal `start` or `end`; a nominal value given with it is the best estimate within its bounds.
 - **Bounds** are inclusive at their stated precision by default: a partial bound includes its whole period. An exclusive bound excludes its whole period, or its one instant if it is a timestamp with seconds. "Before 3 August 1994" is `latest: "1994-08-03"` with `latest_exclusive: true`.
 - **`precision`** is free text and is not validated. It may describe the event as a whole; each instant's form already carries its own granularity.
-- **Conflicting dates** from different sources are separate `Claim`s, each with its own temporal block. They are never merged into one range.
+- **Conflicting dates** from different sources are separate `Claim`s, or separately contracted event-time assertion nodes (`knowledge/Temporal-and-Epistemic-Ontology.md`, Temporal Conflict), each with its own temporal block. They are never merged into one `uncertainty` range, and disagreement between sources is never stored inside one object.
 
 Examples:
 
