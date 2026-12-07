@@ -19,9 +19,7 @@ from TEO `:92`, where it is an untyped leaf (TEO is
 TEO `:112-123` requires "exact timestamp;", "date only;", "month only;", "year only;",
 "bounded interval;", "before;", "after;", "approximately;", "inferred interval;" and
 "unknown.". `:125` says: "Do not invent a precise timestamp to satisfy a schema." Event
-time includes "duration of rainfall event;" (`:22`). Two rounds of different-engine
-challenge found invented zones, lost endpoint uncertainty, lost strict thresholds and an
-inconsistent ordering rule.
+time includes "duration of rainfall event;" (`:22`).
 
 ## Decision
 
@@ -59,10 +57,16 @@ part.
   - This replaces round 1's rule, which let `start: "1994-08-04", end: "1994-08-03"`
     pass.
 - **BI: the exact grammar** is the one in the §7 "Grammar" bullet.
+- **BO: seconds are optional in both timestamp forms**, because requiring `:00`
+  invents precision (TEO `:125`). A fraction requires seconds, and a timestamp without
+  seconds covers its minute. Amends BI.
 - **BJ: strict thresholds are kept.** Each part may carry `earliest_exclusive` and
   `latest_exclusive`, both defaulting to false. "Before 3 August 1994" keeps its
   threshold verbatim as `latest: "1994-08-03"` plus `latest_exclusive: true`. This
   replaces round 1's `"1994-08-02"` encoding. With BJ no value is normalised.
+- **BP: ordering respects the exclusive flags.** A part whose bounds leave no instant
+  (equal bounds with either flag set, or two exclusive bounds with nothing between them)
+  is rejected. BH and BF are otherwise unchanged.
 - **BK: `observation_time` has no `uncertainty` in this amendment.**
   - Its partial forms carry granularity only, not uncertainty.
   - Uncertainty in an acquisition instant (`Cryosphere-Ontology.md:425`, "temporal
@@ -101,13 +105,15 @@ part.
 | Rainfall with uncertain onset and end (TEO `:22`) | the §7 "both endpoints uncertain" example | valid, lossless |
 | Onset only (TEO `:21`); end only | `{start: {earliest: "1994-07", latest: "1994-08"}}`; `{end: {earliest: "2024-07-01T14:00:00+05:45"}}` | valid |
 | Before (`:119`), after (`:120`) | `{start: {latest: "1994-08-03", latest_exclusive: true}}`; `{start: {earliest: "1994-08-03", earliest_exclusive: true}}` | valid |
-| Equality (BJ) | `{earliest: "1994-08-03", latest: "1994-08-03"}`; the same at timestamp precision; and either with an exclusive flag | valid |
+| Equality (BJ) | `{earliest: "1994-08-03", latest: "1994-08-03"}`; the same at timestamp precision | valid |
+| Empty interval (BP) | equal bounds with either flag set, at date or at timestamp precision; `{earliest: "1994-08-03", earliest_exclusive: true, latest: "1994-08-04", latest_exclusive: true}` | **rejected** |
+| Exclusive, non-empty (BP) | `{earliest: "1994-08-03", earliest_exclusive: true, latest: "1994-08-05", latest_exclusive: true}` (4 August remains) | valid |
 | Strict vs inclusive (BJ) | `{latest: X}` and `{latest: X, latest_exclusive: true}` | distinct values |
 | Null flag (BJ) | `latest_exclusive: null` | equals `false` |
 | Adjacent dates (BH) | `start: "1994-08-03", end: "1994-08-04"` / reversed | valid / **rejected** |
 | Mixed zoneless (BH) | `start: "1994-08-03T23:59:59", end: "1994-08-03"` / `start: "1994-08-04T00:00:00", end: "1994-08-03"` | valid / **rejected** |
 | Offset extremes (BH): the instants of `"1994-08-03"` run from `1994-08-02T10:00:00Z` until `1994-08-04T12:00:00Z` | `start: "1994-08-03"` with `end: "1994-08-02T10:00:00Z"` / `"…T09:59:59Z"`; `start: "1994-08-04T11:59:59Z"` / `"…T12:00:00Z"` with `end: "1994-08-03"` | valid / **rejected**; valid / **rejected** |
-| Grammar (BI) | the six rejected values in §7 | **rejected** |
+| Grammar (BI, BO) | `"1994-08-03T10:30"`, `"1994-08-03T10:30Z"` / the seven rejected values in §7 | valid / **rejected** |
 | Zones (BE) | `system_time.created_at: "1994-08-03T10:30:00"` | **rejected** |
 | Closure (BD) | `{}`; `{start: {}}`; `{start: {earliest: null}}`; an extra key `note` | **rejected** |
 | Unknown (`:123`); unknown validity end (BM) | `uncertainty` omitted or null; `valid_time.to` omitted | valid; asserts nothing |
@@ -180,15 +186,15 @@ Rules for this block (`decisions/0021-freeze-point-3-event-time-uncertainty.md`)
   - year: `YYYY`, 0001–9999, e.g. `"1994"`;
   - year-month: `YYYY-MM`, `MM` 01–12, e.g. `"1994-08"`;
   - date: `YYYY-MM-DD`, a valid proleptic Gregorian date (leap years included), e.g. `"1994-08-03"`;
-  - local timestamp: `YYYY-MM-DDThh:mm:ss[.f]`, local time with the zone unknown, e.g. `"1994-08-03T10:30:00"`;
-  - zoned timestamp: `YYYY-MM-DDThh:mm:ss[.f]` followed by `Z` or `±hh:mm` (an RFC 3339 profile), e.g. `"1994-08-03T10:30:00+05:45"`.
-- **Grammar.** `hh` is 00–23, `mm` 00–59 and `ss` 00–59: no leap second and no `24:00`. Seconds are required; `.f` is 1–9 digits. `T` and `Z` are uppercase. An offset lies within −12:00 to +14:00, and `-00:00` is rejected. There is no surrounding whitespace and no space separator. Examples of rejected values: `"1994-8"`, `"1994-08-3"`, `"1995-02-29"`, `"1994-08-03T24:00:00Z"`, `"1994-08-03T10:30:00+15:00"`, `"1994-08-03 10:30:00"`.
+  - local timestamp: `YYYY-MM-DDThh:mm[:ss[.f]]`, local time with the zone unknown, e.g. `"1994-08-03T10:30"` or `"1994-08-03T10:30:00"`;
+  - zoned timestamp: `YYYY-MM-DDThh:mm[:ss[.f]]` followed by `Z` or `±hh:mm` (an RFC 3339 profile with optional seconds), e.g. `"1994-08-03T10:30Z"` or `"1994-08-03T10:30:00+05:45"`.
+- **Grammar.** `hh` is 00–23, `mm` 00–59 and `ss` 00–59: no leap second and no `24:00`. Seconds are optional; a fraction `.f` is 1–9 digits and requires seconds. `T` and `Z` are uppercase. An offset lies within −12:00 to +14:00, and `-00:00` is rejected. There is no surrounding whitespace and no space separator. Examples of rejected values: `"1994-8"`, `"1994-08-3"`, `"1995-02-29"`, `"1994-08-03T24:00:00Z"`, `"1994-08-03T10:30:00+15:00"`, `"1994-08-03 10:30:00"`, `"1994-08-03T10:30.5"`.
 - **No normalisation.** A value is stored as written: no zone, time of day or precision is added or removed. The first four forms carry no zone. `system_time` values are always zoned timestamps, because software writes them.
-- **Periods.** A year, year-month or date stands for every instant in its period. A timestamp stands for one instant.
-- **Order.** `start` ≤ `end`, `from` ≤ `to` and, within each `uncertainty` part, `earliest` ≤ `latest`. A pair is rejected only when every instant the first value can stand for is later than every instant the second can stand for. Two zoneless values share the object's local frame and are compared directly. When a zoneless value is compared with a zoned timestamp, the zoneless value's instants run from its local start read at UTC+14 to its local end read at UTC−12. The `*_exclusive` flags do not affect this check.
+- **Periods.** A year, year-month or date stands for every instant in its period, and so does a timestamp without seconds, for its minute. A timestamp with seconds stands for one instant.
+- **Order.** `start` ≤ `end`, `from` ≤ `to` and, within each `uncertainty` part, `earliest` ≤ `latest`. A pair is rejected only when every instant the first value can stand for is later than every instant the second can stand for. Two zoneless values share the object's local frame and are compared directly. When a zoneless value is compared with a zoned timestamp, the zoneless value's instants run from its local start read at UTC+14 to its local end read at UTC−12. Within an `uncertainty` part, an exclusive bound first removes its whole period (or its one instant), and the part is rejected when no instant then remains between its bounds. For example, `{earliest: "1994-08-03", latest: "1994-08-03", latest_exclusive: true}` and `{earliest: "1994-08-03", earliest_exclusive: true, latest: "1994-08-04", latest_exclusive: true}` are rejected.
 - **Omission.** An omitted instant asserts nothing. An omitted `valid_time.from` or `to` means that endpoint is unknown, not that validity is unbounded.
 - **`uncertainty`** exists on `event_time` only. Its keys are exactly `start` and `end`. Each part bounds that endpoint of the event, and its keys are exactly `earliest`, `latest`, `earliest_exclusive` and `latest_exclusive`. The two flags are booleans that default to false. A null value is the same as an omitted one. A part that is present has at least one bound; an empty part or an empty `uncertainty` is rejected. An instantaneous event uses `start` only. `uncertainty` may be given without `event_time.start` or `end`, and is not required to contain them.
-- **Bounds** are inclusive at their stated precision by default: a partial bound includes its whole period. An exclusive bound excludes its whole period, or its one instant if it is a timestamp. "Before 3 August 1994" is `latest: "1994-08-03"` with `latest_exclusive: true`.
+- **Bounds** are inclusive at their stated precision by default: a partial bound includes its whole period. An exclusive bound excludes its whole period, or its one instant if it is a timestamp with seconds. "Before 3 August 1994" is `latest: "1994-08-03"` with `latest_exclusive: true`.
 - **`precision`** is free text and is not validated. It may describe the event as a whole; each instant's form already carries its own granularity.
 - **Conflicting dates** from different sources are separate `Claim`s, each with its own temporal block. They are never merged into one range.
 
@@ -214,7 +220,6 @@ uncertainty:            # both endpoints uncertain
 - **Timestamps only.** Rejected by AD9 and AD11, because it invents zones.
 - **Encoding a strict bound as the previous period** (round 1). Rejected by BJ: it loses
   the original threshold.
-- **Widening every zoneless value** (round 1's BF). Rejected by BH.
 - **A containment check against `start` and `end`.** Not adopted, because the PRD is
   silent.
 
@@ -225,10 +230,7 @@ uncertainty:            # both endpoints uncertain
   module's interface (`docs/superpowers/plans/2026-12-06-cric-core-remedy.md:58`,
   `:400-408`) types instants as `AwareDatetime`. That plan's Task 8 interface will be
   revised before implementation (ruling BN).
-- **Limitations:**
-  - A month and day with no year has no form.
-  - The exclusive flags do not take part in ordering, so a part whose bounds exclude
-    each other is not rejected.
+- **Limitation:** a month and day with no year has no form.
 - **Migration:** no temporal code or production data exists at `9484bd6`, so nothing
   needs migrating.
 - ADR-0012's Status line records the amendment, which takes effect on ratification.
