@@ -70,3 +70,22 @@ def test_a_sources_record_with_non_empty_parents_is_also_accepted():
 def test_invalid_object_id_is_rejected_before_the_significant_rule_runs():
     with pytest.raises(ValidationError, match="object_id is not a valid CRIC identifier"):
         ProvenanceRecord(**_minimal_kwargs("not-a-cric-id", parents=[]))
+
+
+def test_a_domain_namespace_sources_record_with_empty_parents_is_accepted():
+    # Controller ruling AG (ADR-0020): a type segment names a type in every
+    # namespace, so `CRIC:flood:source:...` is a Source and its record is
+    # exempt from the parents rule, exactly as a core Source's is.
+    record = ProvenanceRecord(
+        **_minimal_kwargs("CRIC:flood:source:01ARZ3NDEKTSV4RRFFQ69G5FAV", parents=[])
+    )
+    assert record.parents == ()
+
+
+def test_a_domain_namespace_claims_record_with_empty_parents_is_rejected():
+    # Control for the test above: the namespace changes nothing; a non-Source
+    # type segment in a domain namespace still needs parents.
+    with pytest.raises(ValidationError, match="parents must be non-empty"):
+        ProvenanceRecord(
+            **_minimal_kwargs("CRIC:flood:claim:01ARZ3NDEKTSV4RRFFQ69G5FAV", parents=[])
+        )
