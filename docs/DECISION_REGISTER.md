@@ -10,7 +10,7 @@ applicable, otherwise `Proposed` / `Accepted` / `Superseded`.
 | [0001](../decisions/0001-adr-location.md) | ADRs live in `decisions/`, not `docs/adr/` | Accepted | Engineering Coordinator | 2026-08-29 | No |
 | [0002](../decisions/0002-defer-github-organisation.md) | Defer creating the `climate-risk-intelligence-commons` GitHub organisation | **Superseded** by 0003 | Ashley | 2026-08-29 | No |
 | [0003](../decisions/0003-create-github-organisation.md) | Create the `Climate-Risk-Intelligence-Commons` GitHub organisation and transfer `cric-core` into it | Accepted, transfer confirmed complete | Ashley | 2026-08-29 | No |
-| [0004](../decisions/0004-freeze-point-1-identifier-format.md) | Freeze Point 1 — object identifier format, `CRIC:<namespace>:<type>:<ulid>` | **Accepted — locked** | Ashley | 2026-08-29 | **Yes — Freeze Point 1 of 8** |
+| [0004](../decisions/0004-freeze-point-1-identifier-format.md) | Freeze Point 1 — object identifier format, `CRIC:<namespace>:<type>:<ulid>` | **Accepted — locked** (decision 2 superseded and namespace production widened by 0020) | Ashley | 2026-08-29 | **Yes — Freeze Point 1 of 8** |
 | [0005](../decisions/0005-fanout-default-with-stated-reason.md) | Parallelisation is the default; declining it needs a stated reason | **Superseded** by 0017 | Ashley | 2026-08-29 | No |
 | [0006](../decisions/0006-dataasset-canonical-type.md) | `DataAsset` is the canonical ontology type; `Asset` is prose only | Accepted — propagation, not amendment | Engineering Coordinator | 2026-08-29 | No (mandatory input to Freeze Point 2) |
 | [0007](../decisions/0007-freeze-points-6-7-knowledge-state-review-decision.md) | Freeze Points 6 + 7 — knowledge-state vocabulary and review decision schema, ratified as one unit | **Accepted — locked** | Ashley | 2026-09-03 | **Yes — Freeze Points 6 and 7 of 8** |
@@ -26,6 +26,7 @@ applicable, otherwise `Proposed` / `Accepted` / `Superseded`.
 | [0017](../decisions/0017-review-model-and-optional-fanout.md) | Two-hat review model; fan-out is optional | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
 | [0018](../decisions/0018-prd-amendment-by-adr.md) | The PRD may be amended, by ADR | Accepted | Ashley Derrick (Core Maintainer) | 2026-12-06 | No |
 | [0019](../decisions/0019-freeze-point-2-cricobject-and-okf-frontmatter.md) | Freeze Point 2 — `CRICObject` base and OKF frontmatter; PRD amended (D10, D25) | **Accepted — locked** | Ashley Derrick (Core Maintainer), signed 2026-12-07 | 2026-12-07 | **Yes — Freeze Point 2 of 8** |
+| [0020](../decisions/0020-freeze-point-1-domain-namespaces.md) | Freeze Point 1 amendment — core namespaces closed, domain namespaces open; minting gated on registration (D37) | **Accepted — locked** | Ashley Derrick (Core Maintainer), signed 2026-12-07 | 2026-12-07 | **Yes — Freeze Point 1 of 8 (amendment)** |
 
 > Decision evidence before 2026-12 cites events on a private, key-gated relay
 > and is not publicly readable. From ADR-0017 on, evidence is PRs, commits,
@@ -41,7 +42,7 @@ root `CONTRIBUTING.md`/`GOVERNANCE.md` pointers) — those are not re-recorded a
 ADRs. **ADR-0008 is the one genuinely new ruling from that pass**; see its own Context
 for why the rest don't get their own entries here.
 
-**Freeze Points 1–7 are ratified — seven of 8 locked, `{1,2,3,4,5,6,7}`** (FP2 by ADR-0019, 2026-12-07).
+**Freeze Points 1–7 are ratified — seven of 8 locked, `{1,2,3,4,5,6,7}`** (FP2 by ADR-0019, 2026-12-07; FP1 amended by ADR-0020, 2026-12-07).
 Two of the six (1 and 6+7) are now implemented as tested code, not just locked
 grammar; ADR-0010/0011/0012 (Freeze Points 5, 4, 3) are ratified but have no shipped
 code yet. WP-6 (build-order item 1, identifier types), against ADR-0004, merged (PR
