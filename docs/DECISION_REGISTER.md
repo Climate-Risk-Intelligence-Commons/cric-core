@@ -56,8 +56,8 @@ Each remaining ADR, when written, links its **Freeze Point?** column entry to th
 specific freeze point (of the 8 listed in `docs/PROJECT_FACTS.md`), names Ashley as
 approver (not the Engineering Coordinator or the Requirements Analyst), and its consequences section
 states explicitly that reversal requires a formal migration, not routine amendment —
-per the ratification checkpoint in
-`docs/CRIC-Implementation-Team/02-New-Role-Gap-Analysis.md` §2, exercised first in
+per the ratification checkpoint, now `AGENTS.md` §7 (ADR-0017); originally
+`docs/CRIC-Implementation-Team/02-New-Role-Gap-Analysis.md` §2 (retired, see below), exercised first in
 ADR-0004 and, for the first time under real adversarial pressure across five rounds,
 in ADR-0007. **ADR-0009 (2026-09-04) is a process/quality-gate ruling, not a Freeze
 Point** — same class as ADR-0008: it constrains what any artefact may
@@ -85,3 +85,12 @@ mandates are stated directly — see WP-43e. Last present at `ab3cbb7`; the reas
 remains readable in git history. The three `docs/OPEN_QUESTIONS.md` rows that cited it
 as where a question was raised (U1, U2 and the Memory & Knowledge Manager row) now cite
 this entry instead.
+
+**Retired 2026-12-08 — `docs/CRIC-Implementation-Team/02-New-Role-Gap-Analysis.md`.**
+The companion role-gap analysis. ADR-0017 (2026-12-06) superseded it, and the document
+already said so in its own header. Its one durable output, a named ratification
+checkpoint for Freeze Points, is now `AGENTS.md` §7. Nothing in it was still used to
+plan work. Last present at `823dcff`; the reasoning remains readable in git history.
+ADR-0004, ADR-0007, ADR-0010 and `docs/PHASE-1-COMPLETION-PLAN.md` still cite it as it
+stood when they were written. They are records and are left as written; this entry is
+where those citations now resolve.
