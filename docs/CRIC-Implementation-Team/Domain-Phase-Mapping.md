@@ -1,32 +1,41 @@
 # CRIC Build-Time Domain-to-Phase Mapping
 
+*Refreshed 2026-12-08 against the PRD (`docs/CRIC-PRD-v0.1/`, 39 documents), ADR-0004
+to ADR-0021, and `main` at `823dcff`.*
+
 ## Purpose and scope
 
-This document answers one question: **for each of the 14 implementation phases in
-`CRIC-PRD-v0.1/CRIC-Repository-Dependency-and-Implementation-Sequence.md`, which PRD
-sections are authoritative, which Architecture Freeze Points gate it, and what does a
-build-time agent working that phase need to have read before touching code?**
+This document answers three questions about each of the 14 implementation phases in
+`CRIC-PRD-v0.1/CRIC-Repository-Dependency-and-Implementation-Sequence.md`:
 
-It is written for whoever is assembling the CRIC build-time agent team (human contributors and any coding agent, under the roles in `AGENTS.md`), not for the CRIC product itself.
+- Which PRD sections govern the phase?
+- Which Architecture Freeze Points gate it?
+- What must a contributor have read before touching its code?
 
-**This is not a duplicate of `ai/Agent-Team-Specifications.md`.** That document specs
-CRIC's *product* agents — the 23 Pydantic AI agents (Evidence Extraction, Ontology
-Watch/Synthesis/Critic, etc.) that run **inside the deployed platform** doing science
-and knowledge work. This document is about the **build-time** team that writes the
-code those product agents will eventually run in. Phase 8 below (`cric-agents`) is
-where the two systems meet: a build-time specialist *implements* the product-agent
-infrastructure; it is not itself one of the 23 product agents.
+It is a **reading guide, not an authority.** Under `AGENTS.md` §3, executable
+contracts in a released `cric-core`, the registry, the PRD master and the specialised
+PRD documents all outrank it. A ratified ADR that amends the PRD (ADR-0018) also
+outranks the PRD text it amends. Where this document disagrees with any of those,
+they win, and this document is the one that is wrong.
 
-This is the domain-mapping half of a two-part study. The companion half — whether
-CRIC's existing generalist identities (Requirements Analyst/Implementation Engineer/Independent Verifier/Memory & Knowledge Manager)
-already cover this build — was superseded by ADR-0017.
+It is written for whoever plans build-time work packages. That means human
+contributors and coding agents working under the implementer and reviewer roles in
+`AGENTS.md` §9. It is not written for the CRIC product itself. `AGENTS.md` §7 cites it
+for a Freeze Point candidate's blast radius, meaning which downstream phases the
+candidate gates.
+
+**This is not a duplicate of `ai/Agent-Team-Specifications.md`.** That document
+specifies CRIC's *product* agents, the 23 agents that run inside the deployed
+platform. This document is about the build-time work that writes the code those
+agents will run in. The two systems meet at Phase 8 (`cric-agents`), as `AGENTS.md`
+§2 describes.
 
 ---
 
 ## How to use this with the Coding-Agent Work Package Rule
 
-`CRIC-Repository-Dependency-and-Implementation-Sequence.md` already defines the
-required shape of every task handed to a coding agent:
+`CRIC-Repository-Dependency-and-Implementation-Sequence.md` §Coding-Agent Work Package
+Rule defines the required shape of every task (`AGENTS.md` §6):
 
 ```yaml
 work_package:
@@ -41,56 +50,92 @@ work_package:
   review_required:
 ```
 
-The phase table below exists to populate `authoritative_prd_sections` and
-`upstream_contracts` correctly for every phase, without each build-time agent having
-to re-derive it by reading all 34 PRD files itself.
+The tables below exist to fill in `authoritative_prd_sections` and
+`upstream_contracts` correctly for every phase, without re-deriving them from all 39
+PRD documents each time. For `upstream_contracts`, cite the ratifying ADR and the
+shipped `cric_core` module, not only the PRD section. Once a Freeze Point has shipped
+code, that code is the top authority (`AGENTS.md` §3, rank 1).
 
 ---
 
-## Cross-cutting reading — every specialist, every phase, before phase-specific reading
+## Cross-cutting reading, for every phase, before the phase-specific reading
 
-These apply regardless of which phase/repo an agent is assigned:
+`AGENTS.md` §5 lists the same five documents:
 
-1. `CRIC-PRD-MASTER.md` — product thesis, 12 Constitutional Product Rules, Implementation Authority precedence.
-2. `CRIC-Schema-and-Vocabulary-Registry.md` — canonical naming, identifier form, predicates, vocabularies. **Authority precedence rank 2**, above every specialised PRD document (`CRIC-PRD-MASTER.md` §Implementation Authority) — when a specialised doc and the registry disagree, the registry wins.
-3. `engineering/Software-Architecture.md` — architectural layers, language choices, dependency direction, repository architecture.
-4. `engineering/Security-and-Responsible-AI.md` — threat categories, tool permissions, prompt-injection handling; applies to every repo, not just `cric-agents`.
-5. `engineering/Testing-and-Quality-Assurance.md` — test classes and quality gates that apply to whatever the agent produces.
-
-A build-time agent that has not read these five has not read enough to be handed a
-work package, regardless of phase.
+1. `CRIC-PRD-MASTER.md`: product thesis, the **13** Constitutional Product Rules, and Implementation Authority precedence.
+2. `CRIC-Schema-and-Vocabulary-Registry.md`: canonical naming, identifier form, predicates and vocabularies. It is **authority rank 2**, above every specialised PRD document.
+3. `engineering/Software-Architecture.md`: architectural layers, language choices, dependency direction and repository architecture.
+4. `engineering/Security-and-Responsible-AI.md`: threat categories, tool permissions and prompt-injection handling. It applies to every repository.
+5. `engineering/Testing-and-Quality-Assurance.md`: the test classes and quality gates that apply to whatever is produced.
 
 ---
 
-## Architecture Freeze Points — what gates what
+## Architecture Freeze Points: what gates what
 
-`CRIC-Repository-Dependency-and-Implementation-Sequence.md` names 8 freeze points that
-must stabilise before v0.1 coding accelerates. All 8 are produced in **Phase 1**
-(`cric-core`); every later phase consumes some subset. Sequencing build-time agents in
-parallel is only safe once the freeze points that phase depends on are locked.
+`CRIC-Repository-Dependency-and-Implementation-Sequence.md` §Architecture Freeze Points
+names 8 contracts to freeze "before v0.1 coding accelerates". All 8 are produced in
+**Phase 1** (`cric-core`), and every later phase consumes some subset of them. A later
+phase is safe to start only once the Freeze Points it depends on are locked.
 
-| # | Freeze point | Produced in | Primary spec | Phases that cannot safely start before this locks |
-|---|---|---|---|---|
-| 1 | ID format | Phase 1 | `CRIC-Schema-and-Vocabulary-Registry.md` §2 (identifier form) + the machine-readable Ontology Registry (`knowledge/Core-Ontology-Specification.md` — governs the `<type>` segment's legal values via its per-type `id_segment`; ratified in ADR-0004 Decisions 5–6). Registry §3 (Root Object Types) lists the same type names in prose but is not what ADR-0004 ratifies for `<type>` — whether the two are meant to stay in lockstep is open, see `docs/OPEN_QUESTIONS.md` D32. | All (every node/edge/predicate reference depends on it) |
-| 2 | Base OKF frontmatter | Phase 1 | `knowledge/OKF-Knowledge-Graph-Specification.md` (Universal Frontmatter, Node Categories) + registry §1 (Naming — defines OKF Markdown itself and Pydantic as runtime schema authority) + registry §3 (Root Object Types — governs the frontmatter's `type:`/`subtype:` field values, confirmed against the doc's own worked examples) | 2, 4, 5, 6, 9 |
-| 3 | Temporal model | Phase 1 | `knowledge/Temporal-and-Epistemic-Ontology.md` + registry §7 (Multi-Temporal Model — the doc's Temporal Structure block is a verbatim superset of §7's schema) + registry §5 (Epistemic Status — the doc's own Epistemic Model section duplicates it) + registry §6 (Negative-Case Vocabulary — the doc's Unknown Versus Negative section overlaps it, at coarser granularity) | 4, 5, 6, 9, 10 |
-| 4 | Provenance model | Phase 1 | `knowledge/Evidence-Provenance-and-Trust.md` + registry §9 (Evidence and Provenance Levels — the doc's Source→Acquired Asset→…→Decision-Support Output chain is the same lineage as §9's L0–L6; note §9 states backward traversal as MUST, the doc as "should" — registry's stronger modal wins) | 3, 5, 6, 9, 10 |
-| 5 | Relationship representation | Phase 1 | `knowledge/OKF-Knowledge-Graph-Specification.md` §Relationship Grammar + registry §8 — unchanged; the doc itself states "`CRIC-Schema-and-Vocabulary-Registry.md` section 8 is the sole authority for the canonical predicate list," the strongest possible confirmation of this row | 2, 4, 6, 9 |
-| 6 | Knowledge-state vocabulary | Phase 1 | `CRIC-Schema-and-Vocabulary-Registry.md` §4, `knowledge/Claims-Contradictions-and-Knowledge-Lifecycle.md` — unchanged; checked whether §5/§6 belong here too (both are Epistemic content, not Knowledge-state) and confirmed they don't, since `Claims-Contradictions-and-Knowledge-Lifecycle.md` carries no epistemic-status or negative-case content — that content lives in `Temporal-and-Epistemic-Ontology.md` instead, which is why it was added to row 3, not this row | 4, 6, 7, 9, 13 |
-| 7 | Review decision schema | Phase 1 | `ai/Responsible-Autonomy-and-HITL.md` + registry §10 (Canonical Review States — the doc's Review as Repository State folder list and its ReviewDecision.decision values are both verbatim matches of §10) | 7, 8, 13 |
-| 8 | Agent manifest schema | Phase 1 | `ai/Agent-Commons-Architecture.md` §Agent Manifest + registry §13 (Agent Composition Contract — the doc's Architectural Principle ten-part list is a verbatim match of §13's list) | 8 |
+The **Ratified by** column records which ADRs exist. It is not a build-status claim:
+`README.md` (CI-generated, ADR-0008) and `docs/PROJECT_FACTS.md` carry current status.
+Under ADR-0009, a requirement that names a Freeze Point must resolve against shipped
+code or a signed ADR. If it resolves against neither, it is an unratified proposal.
 
-**Provenance of the "Primary spec" column above:** every registry section cited was read in full, not matched by heading title alone (the retired harness pathway document's own precedence framing -- readable in git history, commit c6c01ed -- and the Engineering Coordinator's audit of this table, 2026-08-29, both required this). Where a row's citation is unchanged from an earlier version of this table, that means it was checked and confirmed sufficient, not that it was skipped — rows 5 and 6 both carry an explicit note saying what was checked and why nothing else governs. `CRIC-Schema-and-Vocabulary-Registry.md` is authority rank 2, above every specialised document cited alongside it in this table; where a registry section and a specialised document's own wording differ in modal strength (e.g. row 4's MUST vs "should"), the registry's wording is authoritative.
+| # | Freeze point | Primary spec | Ratified by (ADRs) | Shipped in `cric_core` | Phases that cannot safely start before it locks |
+|---|---|---|---|---|---|
+| 1 | ID format | Registry §2 (identifier form), with the `id_segment` of each type in `knowledge/Core-Ontology-Specification.md`. Whether registry §3 must stay in lockstep with the ontology is open (`docs/OPEN_QUESTIONS.md` D32). | ADR-0004; amended by ADR-0020 (core namespaces closed, domain namespaces open, minting gated on registration). | `identifiers`, `type_registry` (a first step toward D37 only) | All of them. Every node, edge and predicate reference depends on it. |
+| 2 | Base OKF frontmatter | `knowledge/OKF-Knowledge-Graph-Specification.md` (Universal Frontmatter, Node Categories); registry §1 and §3 | ADR-0019, which also amends the PRD (D10, D25) | `objects`, `okf`, `schema` | 2, 4, 5, 6, 9 |
+| 3 | Temporal model | `knowledge/Temporal-and-Epistemic-Ontology.md`; registry §7 (Multi-Temporal Model), §5 (Epistemic Status) and §6 (Negative-Case Vocabulary) | ADR-0012, with interface scope in ADR-0016; amended by ADR-0021 (partial dates, per-endpoint uncertainty) | `temporal` | 4, 5, 6, 9, 10 |
+| 4 | Provenance model | `knowledge/Evidence-Provenance-and-Trust.md`; registry §9 (Evidence and Provenance Levels). Registry §9 states backward traversal as MUST; the specialised document says "should". The registry's wording governs. | ADR-0011, with interface rulings in ADR-0013 and ADR-0014 | `provenance` | 3, 5, 6, 9, 10 |
+| 5 | Relationship representation | `knowledge/OKF-Knowledge-Graph-Specification.md` §Relationship Grammar; registry §8, which is the sole authority for the predicate list | ADR-0010 (vocabulary closed at 35, `out_edges`/`in_edges` direction) | `relationships` | 2, 4, 6, 9 |
+| 6 | Knowledge-state vocabulary | Registry §4; `knowledge/Claims-Contradictions-and-Knowledge-Lifecycle.md` | ADR-0007 (ratified with FP7 as one unit) | `knowledge_state` | 4, 6, 7, 9, 13 |
+| 7 | Review decision schema | `ai/Responsible-Autonomy-and-HITL.md`; registry §10 (Canonical Review States) | ADR-0007 | `review` | 7, 8, 13 |
+| 8 | Agent manifest schema | `ai/Agent-Commons-Architecture.md` §Agent Manifest; registry §13 (Agent Composition Contract) | **None yet.** This is the one Freeze Point still unratified. | none | 8 |
 
-**Two things this pass surfaced that are findings, not table fixes, and are out of this table's scope to correct:**
-- `knowledge/OKF-Knowledge-Graph-Specification.md`'s own Node Categories list (row 2) still uses `Asset`, not `DataAsset` — the same drift ADR-0004 already named in `Core-Ontology-Specification.md`, now confirmed in a second file. Registry §3's Asset Resolution governs both.
-- Rows 3 and 6 were previously ambiguous about whether registry §5/§6 belonged to Temporal or Knowledge-state; this pass resolves it by reading both specialised documents directly rather than by title correspondence, per the acceptance criterion this work package was scoped against.
+Related ADRs that do not ratify a Freeze Point but bind work that consumes one:
 
-**Practical consequence for scheduling build-time agents:** nothing outside Phase 0/1
-should be dispatched to a build-time agent until Phase 1's exit criterion ("canonical
-example OKF nodes validate") is met. This is a hard gate, not a soft preference — the
-Repository Dependency doc's own Critical Path confirms it (`Core schemas → OKF parser
-→ domain schemas → ...`).
+- ADR-0006: `DataAsset` is the canonical type, and `Asset` is prose only.
+- ADR-0015: spatial closure. Geometry encoding is chosen by data shape, and the canonical CRS is EPSG:4326.
+
+**Known drift between the PRD text and the ratified contracts.** None of these changes
+the table; they warn against reading the PRD text alone.
+
+- `knowledge/OKF-Knowledge-Graph-Specification.md`'s Node Categories list still says `Asset`, not `DataAsset`. ADR-0006 and registry §3 Asset Resolution govern.
+- For FP1, FP2 and FP3, the amending ADRs (0019, 0020 and 0021) post-date and override parts of the PRD text cited in the Primary spec column. Read the ADR first.
+
+---
+
+## Phase 1 (`cric-core`): where each build-order item lives
+
+The PRD build order (`CRIC-Repository-Dependency-and-Implementation-Sequence.md`
+§Phase 1) is listed below, mapped to the contract and module each item lands in.
+
+The table says **where** each item lives, not whether it is done. For status, see the
+README build-status block and `docs/PROJECT_FACTS.md`.
+
+| # | Build-order item | Contract | Module / artefact |
+|---|---|---|---|
+| 1 | Identifier types | FP1: ADR-0004, ADR-0020 | `cric_core.identifiers` |
+| 2 | Knowledge-state models | FP6: ADR-0007 | `cric_core.knowledge_state` |
+| 3 | Temporal models | FP3: ADR-0012, 0016, 0021 | `cric_core.temporal` |
+| 4 | Spatial models | ADR-0015 | `cric_core.objects` (spatial block) |
+| 5 | Provenance | FP4: ADR-0011, 0013, 0014 | `cric_core.provenance` |
+| 6 | Base object hierarchy | FP2: ADR-0019 | `cric_core.objects` (Entity, Source and Observation so far; Claim, DataAsset and the remaining core types are not built yet) |
+| 7 | Relationship model | FP5: ADR-0010 | `cric_core.relationships` |
+| 8 | Ontology registry | ADR-0004 decision 5; open question D37 | `cric_core.type_registry` is a first step only. The authoritative registry is D37's to design. |
+| 9 | Review contracts | FP7: ADR-0007 | `cric_core.review` |
+| 10 | Validation framework | FP2: ADR-0019 | `cric_core.okf` (load, dump, `check_graph`) |
+| 11 | JSON Schema export | ADR-0019 | `cric_core.schema`, `schemas/` |
+
+**Phase 1 exit criterion:** "canonical example OKF nodes validate". This is a hard gate.
+Nothing outside Phase 0 and Phase 1 should be dispatched until it is met. The
+Repository Dependency document's Critical Path (`Core schemas → OKF parser → domain
+schemas → …`) confirms that.
+
+The README's "First OKF slice … validates end to end" line covers three of the core
+types. It does not claim the exit criterion. ADR-0008 says phase state comes from
+`decisions/` and `PROJECT_FACTS`, not from a test.
 
 ---
 
@@ -98,51 +143,52 @@ Repository Dependency doc's own Critical Path confirms it (`Core schemas → OKF
 
 | Phase | Repo(s) | Authoritative PRD section(s) | Supporting sections | Freeze-point dependencies | Can run parallel with | Where mistakes happen |
 |---|---|---|---|---|---|---|
-| **0** — Organisation and Contracts | (all, scaffolding) | `CRIC-Repository-Dependency-and-Implementation-Sequence.md` §Phase 0 | `community/Open-Source-Governance.md`, `engineering/Security-and-Responsible-AI.md` §Git Security | none | n/a — must complete first | Skipping CODEOWNERS/branch protection setup because it "can be added later" — it gates Phase 7's review-integrity requirements |
-| **1** — `cric-core` | `cric-core` | `knowledge/Core-Ontology-Specification.md`, `knowledge/OKF-Knowledge-Graph-Specification.md`, `knowledge/Temporal-and-Epistemic-Ontology.md`, `knowledge/Evidence-Provenance-and-Trust.md`, `CRIC-Schema-and-Vocabulary-Registry.md` | `knowledge/Claims-Contradictions-and-Knowledge-Lifecycle.md`, `ai/Responsible-Autonomy-and-HITL.md` (review contracts), `ai/Agent-Commons-Architecture.md` (agent manifest schema) | produces all 8, blocked on none | nothing meaningful — everything else depends on this | Producing all 8 freeze points from one document only; the freeze points are spread across 5 files and disagreements between them must resolve through the registry, not through whichever file the agent read first |
-| **2** — `cric-knowledge` | `cric-knowledge` | `knowledge/OKF-Knowledge-Graph-Specification.md` | `product/Repository-and-System-Architecture.md` §`cric-knowledge` | 2, 5 | 3, 4 (once Phase 1 exits) | Building a parser that stores both directions of a relationship explicitly in frontmatter — **ruled** (retrieval-architecture thread): the compiler derives both directions from a single declared predicate; paired predicate names (`feeds`/`fed_by`) stay for authoring ergonomics only, not as two facts an author must keep in sync |
-| **3** — `cric-data` | `cric-data` | `data/Data-Commons-Architecture.md` | `data/Ingestion-and-Licensing.md` (licence vocabulary only, not pipelines yet) | 4 | 2, 4 | Treating `Asset` as the schema type instead of the registry's canonical `DataAsset` (registry §3, Asset Resolution) |
-| **4** — `cric-cryosphere` + `cric-glof` | `cric-cryosphere`, `cric-glof` | `domains/Cryosphere-Ontology.md`, `domains/GLOF-Ontology.md`, `domains/StateSnapshot-and-Event-Cube-Specification.md` | `knowledge/Core-Ontology-Specification.md` §Climate Risk Extension Types (Hazard/Trigger/Cascade must not be redefined, only extended) | 2, 3, 5, 6 | 2, 3 | Domain-specific redefinition of a core type instead of extension — `knowledge/Core-Ontology-Specification.md`'s own design rule ("domain repositories may extend the core ontology but must not redefine the semantic meaning of stable core types") is the direct test |
-| **5** — `cric-ingest` | `cric-ingest` | `data/Ingestion-and-Licensing.md` | `data/Data-Quality-and-Validation.md`, `ai/Agent-Team-Specifications.md` (agents 1–7, Scout through Contradiction — this is the *first* phase where product-agent specs and build-time work meet directly) | 2, 3, 4 | none (needs Phase 3+4 output) | Building non-idempotent ingestion — `data/Ingestion-and-Licensing.md` §Idempotency is a named requirement, easy to treat as optional in a first pass |
-| **6** — Graph Materialisation and Retrieval | `cric-core`/`cric-api` (initially) | `interfaces/Search-and-Graph-Interfaces.md` | *(pending)* new `engineering/Deterministic-Retrieval-Engine-Specification.md` | 2, 5, 6 | 7, 8 (once Phase 1 exits) | **Already has a full work-package breakdown from earlier today** — see the retrieval-architecture thread (root `9502c6df77...`) for the WP1–WP7 table, the predicate-conflict finding, and the two open governance calls. Do not re-derive this phase's scope from scratch; that thread's output is this phase's authoritative_prd_sections list once merged |
-| **7** — `cric-review` | `cric-review` | `ai/Responsible-Autonomy-and-HITL.md` | `community/Volunteer-HITL-Workflow.md` | 6, 7 | 6, 8 | Building review state as ephemeral/in-memory instead of "review as repository state" — `ai/Responsible-Autonomy-and-HITL.md` §Review as Repository State is the explicit constraint, and Phase 14's pause/resume E2E test (R-022) will fail silently if this is wrong |
-| **8** — `cric-agents` | `cric-agents` | `ai/Agent-Commons-Architecture.md` | `ai/Agent-Team-Specifications.md` (build only the v0.1 minimum set: Evidence Extraction, Entity Resolution, Ontology Watch, Provenance Auditor, Human Review Router) | 8 | 6, 7 | Conflating this build-time work with the product agents it produces — see Purpose section above. Also: giving early agents merge permission, which `ai/Agent-Commons-Architecture.md` §Agent Permissions explicitly withholds from most research agents |
-| **9** — Event Cube Pipeline | (integration, no new repo) | `domains/StateSnapshot-and-Event-Cube-Specification.md` | everything from Phases 4, 5, 6, 8 | 2, 3, 5, 6 | none — integration phase, sequential by nature | Building positive Event Cubes only; the exit criterion explicitly requires "first positive Event Cube **and** first negative cube" — negative-case construction is easy to defer and then forget |
-| **10** — `cric-models` | `cric-models` | `ai/Model-Commons-and-ML-Specification.md`, `data/Training-Data-and-Benchmark-Specification.md` | `knowledge/Temporal-and-Epistemic-Ontology.md` §Unknown Versus Negative (training-label semantics) | 3, 4 | none (needs Phase 9 output) | Auto-converting `unknown`/`unobserved`/`no_known_event` into negative training labels — explicitly prohibited by the registry §6 and restated in Training-Data spec |
-| **11** — `cric-api` | `cric-api` | `interfaces/API-and-SDK-Specification.md` | `engineering/Software-Architecture.md` §Backend API (FastAPI) | none new (consumes Phases 1, 6) | 12 | Letting the API become a second source of truth — `product/Repository-and-System-Architecture.md` states `cric-api` "must not become the source of truth" |
-| **12** — `cric-ui` | `cric-ui` | `interfaces/Human-Applications-and-UI.md` | `engineering/Software-Architecture.md` §Frontend (React/Vite/TS/MapLibre) | none new (consumes Phase 11) | 11 | Rendering candidate/agent-generated knowledge without visual distinction from accepted knowledge — R-039 in the traceability matrix exists specifically because this is easy to miss |
-| **13** — Reference Dataset Expansion | `cric-data`, `cric-cryosphere`/`cric-glof` (content, not new code) | `data/Data-Quality-and-Validation.md` | `knowledge/Ontology-Evolution-and-Governance.md` (continuous gap detection must run *during* expansion, not after) | 6, 7 | n/a — depends on Phases 4–10 being functional | Scaling data volume before quality-gate automation exists, producing a backlog no human review queue can clear |
-| **14** — Coordinated v0.1 Release | (all) | `engineering/Deployment-Versioning-and-Releases.md`, `CRIC-PRD-MASTER.md` §v0.1 Definition of Done | `engineering/Testing-and-Quality-Assurance.md` §Quality Gates | all | n/a — final gate | Treating the 10-point Definition of Done as a checklist to satisfy individually rather than one reproducible chain an external researcher can walk end-to-end |
+| **0**: Organisation and Contracts | all (scaffolding) | `CRIC-Repository-Dependency-and-Implementation-Sequence.md` §Phase 0 | `community/Open-Source-Governance.md`; `engineering/Security-and-Responsible-AI.md` §Git Security | none | n/a; must complete first | Skipping CODEOWNERS or branch protection because it "can be added later". That setup gates Phase 7's review-integrity requirements. |
+| **1**: `cric-core` | `cric-core` | `knowledge/Core-Ontology-Specification.md`, `knowledge/OKF-Knowledge-Graph-Specification.md`, `knowledge/Temporal-and-Epistemic-Ontology.md`, `knowledge/Evidence-Provenance-and-Trust.md`, `CRIC-Schema-and-Vocabulary-Registry.md`, plus the Freeze Point ADRs above | `knowledge/Claims-Contradictions-and-Knowledge-Lifecycle.md`; `ai/Responsible-Autonomy-and-HITL.md` (review contracts); `ai/Agent-Commons-Architecture.md` (agent manifest schema) | produces all 8; blocked on none | nothing meaningful; everything else depends on it | Building a Freeze Point from one document only. The 8 Freeze Points are spread across five PRD files and the ADRs, and disagreements resolve through `AGENTS.md` §3, not through whichever file was read first. Also: amending a locked Freeze Point inside an implementation work package (`AGENTS.md` §7, §16). |
+| **2**: `cric-knowledge` | `cric-knowledge` | `knowledge/OKF-Knowledge-Graph-Specification.md` | `product/Repository-and-System-Architecture.md` §`cric-knowledge` | 2, 5 | 3, 4 (once Phase 1 exits) | Storing both directions of a relationship explicitly in frontmatter. ADR-0010 ratifies direction as `out_edges`/`in_edges` traversal indices, derived from one declared predicate. Paired predicate names are for authoring convenience only, never two facts to keep in sync. Also: building a second OKF parser instead of consuming `cric_core.okf`. |
+| **3**: `cric-data` | `cric-data` | `data/Data-Commons-Architecture.md` | `data/Ingestion-and-Licensing.md` (licence vocabulary only, not pipelines yet) | 4 | 2, 4 | Treating `Asset` as the schema type instead of `DataAsset` (ADR-0006; registry §3 Asset Resolution). |
+| **4**: `cric-cryosphere` + `cric-glof` | `cric-cryosphere`, `cric-glof` | `domains/Cryosphere-Ontology.md`, `domains/GLOF-Ontology.md`, `domains/StateSnapshot-and-Event-Cube-Specification.md` | `knowledge/Core-Ontology-Specification.md` §Climate Risk Extension Types (Hazard, Trigger and Cascade are extended, never redefined); ADR-0020 (domain namespaces) | 2, 3, 5, 6 | 2, 3 | Redefining a core type instead of extending it (`AGENTS.md` §8). Also: minting production IDs in a domain namespace before it is registered. ADR-0020 gates minting on registration, and the registry design is open question D37. `Cryosphere-Ontology.md` still uses the deprecated predicates `associated_with` and `connected_to` (ADR-0010). |
+| **5**: `cric-ingest` | `cric-ingest` | `data/Ingestion-and-Licensing.md` | `data/Data-Quality-and-Validation.md`; `ai/Agent-Team-Specifications.md` agents 1–7, Scout through Contradiction. This is the first phase where product-agent specs and build-time work meet directly. | 2, 3, 4 | none (needs Phase 3 and 4 output) | Non-idempotent ingestion. `data/Ingestion-and-Licensing.md` §Idempotency is a named requirement. Also: confusing `acquisition.retrieved_at` with `observation_time.acquisition_time` (ADR-0013). |
+| **6**: Graph Materialisation and Retrieval | `cric-core`/`cric-api` (initially) | `interfaces/Search-and-Graph-Interfaces.md`, `engineering/Deterministic-Retrieval-Engine-Specification.md` | `knowledge/OKF-Knowledge-Graph-Specification.md` §Relationship Grammar | 2, 5, 6 | 7, 8 (once Phase 1 exits) | Letting the LLM traverse the graph. Rule 13 requires deterministic software to assemble the context package first. Also: retrieval-path failures left unclassified (`AGENTS.md` §14). |
+| **7**: `cric-review` | `cric-review` | `ai/Responsible-Autonomy-and-HITL.md` | `community/Volunteer-HITL-Workflow.md` | 6, 7 | 6, 8 | Keeping review state ephemeral or in memory instead of as "review as repository state" (`ai/Responsible-Autonomy-and-HITL.md`). Phase 14's pause/resume end-to-end test (R-022) fails silently if this is wrong. |
+| **8**: `cric-agents` | `cric-agents` | `ai/Agent-Commons-Architecture.md` | `ai/Agent-Team-Specifications.md`. Build only the v0.1 minimum set: Evidence Extraction, Entity Resolution, Ontology Watch, Provenance Auditor and Human Review Router. | 8 (**unratified**: ratify FP8 first) | 6, 7 | Starting before FP8 is ratified. Conflating this build-time work with the product agents it produces (`AGENTS.md` §2). Giving early agents merge permission, which `ai/Agent-Commons-Architecture.md` §Agent Permissions withholds. |
+| **9**: Event Cube Pipeline | integration, no new repo | `domains/StateSnapshot-and-Event-Cube-Specification.md` | everything from Phases 4, 5, 6 and 8 | 2, 3, 5, 6 | none; sequential by nature | Building positive Event Cubes only. The exit criterion requires "first positive Event Cube **and** first negative cube". |
+| **10**: `cric-models` | `cric-models` | `ai/Model-Commons-and-ML-Specification.md`, `data/Training-Data-and-Benchmark-Specification.md` | `knowledge/Temporal-and-Epistemic-Ontology.md` §Unknown Versus Negative | 3, 4 | none (needs Phase 9 output) | Auto-converting `unknown`, `unobserved` or `no_known_event` into negative labels. Rule 6 and registry §6 prohibit it. |
+| **11**: `cric-api` | `cric-api` | `interfaces/API-and-SDK-Specification.md` | `engineering/Software-Architecture.md` §Backend API | none new (consumes Phases 1 and 6) | 12 | Letting the API become a second source of truth. `product/Repository-and-System-Architecture.md` says `cric-api` "must not become the source of truth". |
+| **12**: `cric-ui` | `cric-ui` | `interfaces/Human-Applications-and-UI.md` | `engineering/Software-Architecture.md` §Frontend | none new (consumes Phase 11) | 11 | Rendering candidate or agent-generated knowledge without visual distinction from accepted knowledge (R-039). Presenting scores as official warnings (Rule 11, `AGENTS.md` §17). |
+| **13**: Reference Dataset Expansion | `cric-data`, `cric-cryosphere`/`cric-glof` (content, not new code) | `data/Data-Quality-and-Validation.md` | `knowledge/Ontology-Evolution-and-Governance.md`. Gap detection runs *during* expansion, not after. | 6, 7 | n/a; depends on Phases 4–10 working | Scaling data volume before quality-gate automation exists, which builds a backlog no human review queue can clear. |
+| **14**: Coordinated v0.1 Release | all | `engineering/Deployment-Versioning-and-Releases.md`, `CRIC-PRD-MASTER.md` §v0.1 Definition of Done | `engineering/Testing-and-Quality-Assurance.md` §Quality Gates | all | n/a; final gate | Treating the 10-point Definition of Done as a checklist to satisfy item by item. It is one reproducible chain that an external researcher can walk end to end. |
 
 ---
 
-## Parallel workstream summary
+## Parallel workstreams
 
-Directly from `CRIC-Repository-Dependency-and-Implementation-Sequence.md` §Parallel
-Workstreams, confirmed against the phase table above: after Phase 1 exits, Knowledge
-Commons (2), Data Commons (3), Cryosphere ontology (4), Agent runtime (8) and review
-protocol (7) can all be staffed with build-time agents simultaneously — five
-non-colliding specialists is the natural first wave, not one agent working
-sequentially through fourteen phases.
+`CRIC-Repository-Dependency-and-Implementation-Sequence.md` §Parallel Workstreams says
+that after Phase 1 these can progress substantially in parallel:
 
-Phases 9, 13 and 14 are integration/gate phases by construction and should not be
-staffed with a dedicated build-time specialist in the same sense as 1–8, 10–12 — they
-need a coordinator role that pulls from multiple upstream specialists' output, which
-is squarely the Engineering Coordinator's half of this study.
+- Knowledge Commons (2)
+- Data Commons (3)
+- Cryosphere ontology (4)
+- Agent runtime (8, once FP8 is ratified)
+- review protocol (7)
+- documentation
+
+Fan-out is optional (ADR-0017). When it is chosen, each child must pass `AGENTS.md`
+§18's admission tests, and a named integrator merges the children and runs the
+merged tree's tests.
+
+Phases 9, 13 and 14 are integration or gate phases by construction. Each one needs an
+integrator who pulls together the output of several upstream phases, not one more
+parallel child.
 
 ---
 
-## Resolved items from the retrieval-architecture thread
+## History
 
-Both calls that gated Phase 2 and Phase 6 have landed and are no longer caveats:
-
-- **Predicate conflict** — `connected_to` and `associated_with` are deprecated;
-  `exposes`, `supported_by`, `threatens`, `depends_on` and `has_snapshot` are accepted
-  as new canonical predicates; `caused_by` is rejected as redundant with `triggered_by`.
-- **Reverse-adjacency** — the compiler derives both traversal directions from a single
-  declared predicate (reflected in the Phase 2 row above); paired predicate names
-  remain for authoring ergonomics only.
-- Ashley has separately confirmed the candidate 13th Constitutional Product Rule: the
-  LLM must not perform graph traversal; deterministic software assembles context first.
-
-Phase 2 and Phase 6 build-time agents are unblocked.
+- **Predicate and direction calls.** The predicate-conflict and reverse-adjacency calls that once gated Phases 2 and 6 are now settled:
+  - ADR-0010 closes the predicate vocabulary at 35;
+  - `connected_to` and `associated_with` are deprecated, and `caused_by` is rejected;
+  - `exposes`, `supported_by`, `threatens`, `depends_on` and `has_snapshot` are in the registry §8 list;
+  - direction is derived from one declared predicate.
+- **Rule 13.** It is now in `CRIC-PRD-MASTER.md` §Constitutional Product Rules: the LLM must not perform graph traversal.
+- **Superseded companions.** The two earlier role-design documents were superseded by ADR-0017, which defines the roles in `AGENTS.md` §9. The first was `01-Existing-Agent-Fit-Assessment.md`; the second, `02-New-Role-Gap-Analysis.md`, was removed 2026-12-08. Both remain readable in git history.

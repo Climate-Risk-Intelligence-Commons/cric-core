@@ -19,7 +19,7 @@ organisation: `github.com/Climate-Risk-Intelligence-Commons/cric-core`. The prio
 location, `github.com/ashley-eyekyam/cric-core`, redirects.
 
 It currently holds the **authoritative PRD family** (`docs/CRIC-PRD-v0.1/`, 39
-documents) and the **phase mapping and historical team-design notes** (`docs/CRIC-Implementation-Team/`).
+documents) and the **phase mapping** (`docs/CRIC-Implementation-Team/Domain-Phase-Mapping.md`).
 
 Every other CRIC repository depends on this one. `cric-core` may not depend on any
 domain-specific repository.
@@ -352,7 +352,7 @@ PR, so the review is auditable.
 | Lessons | `docs/LESSONS.md` | Implementer |
 | Role→holder roster | `MAINTAINERS.md` | Core Maintainer |
 | Authoritative PRD | `docs/CRIC-PRD-v0.1/` | Amended only by ADR (ADR-0018) |
-| Phase mapping and historical team-design notes | `docs/CRIC-Implementation-Team/` | Approver |
+| Phase mapping | `docs/CRIC-Implementation-Team/` | Approver |
 | Plan state | `.planning/` | Written by planning tooling only — never hand-written |
 
 **`decisions/`, not `docs/adr/`** — settled in ADR-0001. ADR discovery tooling matches

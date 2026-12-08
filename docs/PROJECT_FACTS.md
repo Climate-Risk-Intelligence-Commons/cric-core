@@ -72,9 +72,9 @@ Current status of the one run that's happened: `docs/OPEN_QUESTIONS.md` D6.
 temporal model, provenance model, relationship representation, knowledge-state
 vocabulary, review decision schema, agent manifest schema. Per
 `CRIC-Repository-Dependency-and-Implementation-Sequence.md`, each "remains possible to
-change but requires explicit migration after freeze." Ratification checkpoint: the Requirements Analyst
-assembles and cites the candidate → the Independent Verifier does blast-radius verification → Ashley
-signs off (`docs/CRIC-Implementation-Team/02-New-Role-Gap-Analysis.md` §2).
+change but requires explicit migration after freeze." Ratification checkpoint: `AGENTS.md` §7 (ADR-0017) — the implementer
+writes the candidate with citations, blast radius, negative tests and closure scope → a different engine attacks it
+in adversarial mode → the Core Maintainer signs.
 **Freeze Point 1 (ID format) is ratified and locked** — `decisions/0004-freeze-point-1-identifier-format.md`,
 approver Ashley, 2026-08-29. WP-6 (build-order item 1, identifier types), against the
 locked grammar, is **merged** — `main` at `fda79b1` (PR #17): `src/cric_core/identifiers/`,
